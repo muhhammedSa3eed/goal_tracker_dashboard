@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { AccountMenu } from "@/components/layout/account-menu";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import type { Locale } from "@/i18n/config";
@@ -16,6 +17,7 @@ type AppHeaderProps = {
   nav: Dictionary["nav"];
   theme: Dictionary["theme"];
   language: Dictionary["language"];
+  account: Dictionary["account"];
 };
 
 export function AppHeader({
@@ -24,6 +26,7 @@ export function AppHeader({
   nav,
   theme,
   language,
+  account,
 }: AppHeaderProps) {
   const pathname = usePathname();
   const base = `/${locale}`;
@@ -57,6 +60,7 @@ export function AppHeader({
           switchLabel={language.switchLabel}
         />
         <ThemeSwitcher labels={theme} />
+        <AccountMenu locale={locale} labels={account} />
       </div>
     </header>
   );

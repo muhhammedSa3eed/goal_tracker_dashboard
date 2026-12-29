@@ -31,6 +31,30 @@ const ar: Dictionary = {
     switchTo: "English",
     switchLabel: "التبديل إلى الإنجليزية",
   },
+  account: {
+    label: "الحساب",
+    signOut: "تسجيل الخروج",
+    signingOut: "جارٍ تسجيل الخروج…",
+  },
+  login: {
+    title: "تسجيل الدخول",
+    heading: "تسجيل الدخول إلى Content Hub",
+    description: "أدخل بيانات حسابك لفتح لوحة التحكم.",
+    emailLabel: "البريد الإلكتروني",
+    emailPlaceholder: "name@example.com",
+    passwordLabel: "كلمة المرور",
+    passwordPlaceholder: "أدخل كلمة المرور",
+    showPassword: "إظهار كلمة المرور",
+    hidePassword: "إخفاء كلمة المرور",
+    submit: "تسجيل الدخول",
+    submitting: "جارٍ تسجيل الدخول…",
+    invalidCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    tooManyAttempts: "محاولات كثيرة جدًا. انتظر قليلًا ثم أعد المحاولة.",
+    genericError: "تعذّر تسجيل الدخول الآن. تحقق من اتصالك ثم أعد المحاولة.",
+    privateNote:
+      "لوحة خاصة — لا يمكن تسجيل الدخول إلا لصاحب الحساب، ولا يوجد تسجيل حساب جديد.",
+    footer: "Content Hub · مساحة عمل شخصية للتحليلات",
+  },
   pages: {
     overview: {
       title: "نظرة عامة",

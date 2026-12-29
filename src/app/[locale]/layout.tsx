@@ -6,16 +6,12 @@ import {
   IBM_Plex_Sans_Arabic,
 } from "next/font/google";
 import "../globals.css";
-import { AppHeader } from "@/components/layout/app-header";
-import { AppSidebar } from "@/components/layout/app-sidebar";
 import { ThemeProvider } from "@/components/layout/theme-provider";
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   getDirection,
   isLocale,
   locales,
-  type Locale,
 } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -66,42 +62,18 @@ export default async function LocaleLayout({
     notFound();
   }
 
-  const activeLocale: Locale = locale;
-  const t = getDictionary(activeLocale);
-  const direction = getDirection(activeLocale);
-
   return (
     <html
-      lang={activeLocale}
-      dir={direction}
+      lang={locale}
+      dir={getDirection(locale)}
       suppressHydrationWarning
       className={`${plexArabic.variable} ${plexSans.variable} ${plexMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
+        {/* Every page supplies its own frame: the dashboard shell lives in
+            `(app)/layout.tsx`, while login renders a bare centered screen. */}
         <ThemeProvider>
-          <TooltipProvider delay={150}>
-            <SidebarProvider dir={direction} className="flex-1">
-              <AppSidebar
-                locale={activeLocale}
-                brand={t.brand}
-                nav={t.nav}
-                footer={t.footer}
-              />
-              <SidebarInset className="relative isolate min-w-0">
-                <div aria-hidden="true" className="app-grid" />
-                <AppHeader
-                  locale={activeLocale}
-                  brandName={t.brand.name}
-                  nav={t.nav}
-                  theme={t.theme}
-                  language={t.language}
-                />
-                <div className="relative z-10 flex flex-1 flex-col px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
-                  {children}
-                </div>
-              </SidebarInset>
-            </SidebarProvider>
-          </TooltipProvider>
+          <TooltipProvider delay={150}>{children}</TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

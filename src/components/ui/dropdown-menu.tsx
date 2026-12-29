@@ -191,6 +191,9 @@ function DropdownMenuRadioItem({
   className,
   children,
   inset,
+  // Base UI leaves radio items open by default; a radio choice is complete,
+  // so close the menu like Radix-based dropdowns do.
+  closeOnClick = true,
   ...props
 }: MenuPrimitive.RadioItem.Props & {
   inset?: boolean
@@ -203,6 +206,7 @@ function DropdownMenuRadioItem({
         "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pe-8 ps-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:ps-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
+      closeOnClick={closeOnClick}
       {...props}
     >
       <span

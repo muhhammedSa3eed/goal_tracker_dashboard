@@ -29,6 +29,31 @@ const en = {
     switchTo: "العربية",
     switchLabel: "Switch to Arabic",
   },
+  account: {
+    label: "Account",
+    signOut: "Sign out",
+    signingOut: "Signing out…",
+  },
+  login: {
+    title: "Sign in",
+    heading: "Sign in to Content Hub",
+    description: "Enter your account details to open the dashboard.",
+    emailLabel: "Email",
+    emailPlaceholder: "name@example.com",
+    passwordLabel: "Password",
+    passwordPlaceholder: "Enter your password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    submit: "Sign in",
+    submitting: "Signing in…",
+    invalidCredentials: "Incorrect email or password.",
+    tooManyAttempts: "Too many attempts. Wait a moment and try again.",
+    genericError:
+      "Could not sign in right now. Check your connection and try again.",
+    privateNote:
+      "Private dashboard — only the owner can sign in. There is no public sign-up.",
+    footer: "Content Hub · Personal analytics workspace",
+  },
   pages: {
     overview: {
       title: "Overview",
