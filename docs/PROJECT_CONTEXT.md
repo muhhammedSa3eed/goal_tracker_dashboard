@@ -23,7 +23,7 @@ as a historical record so charts can be built from saved snapshots.
 
 ## Tech Stack
 
-### Installed (Phase 01)
+### Installed (Phases 01–02)
 
 | Technology | Version | Notes |
 | --- | --- | --- |
@@ -31,7 +31,8 @@ as a historical record so charts can be built from saved snapshots.
 | React | 19.3.1 | |
 | TypeScript | 5.x | `strict: true`, path alias `@/*` → `src/*` |
 | Tailwind CSS | 4.3.3 | CSS-first config in `src/app/globals.css`, `@tailwindcss/turbopack` |
-| shadcn/ui | 4.24.1 | `base-nova` style, Base UI primitives, `neutral` base color, CSS variables, Lucide icons |
+| shadcn/ui | 4.24.1 | `base-nova` style, Base UI primitives, CSS variables, Lucide icons; primitives in `src/components/ui/` patched for RTL logical utilities |
+| IBM Plex fonts | via `next/font/google` | IBM Plex Sans Arabic (Arabic UI), IBM Plex Sans (Latin UI), IBM Plex Mono (labels, references) |
 | ESLint | 10.x | Flat config, `eslint-config-next` core-web-vitals + typescript |
 | Node.js | ≥ 20.9 | Required by Next.js 16 (developed on Node 24) |
 
@@ -59,14 +60,16 @@ as a historical record so charts can be built from saved snapshots.
 | A4 | **Business logic and data access are separated from UI** in `src/server/` (services, db, validators). | Testable and reusable by both Next.js and the future worker. |
 | A5 | **shadcn/ui components are generated into `src/components/ui/` and owned by this repo.** | Full control over styling, no opaque UI dependency. |
 | A6 | **Environment variables live in `.env.local`** (git-ignored); `.env.example` documents every key. | No secrets in Git. |
-| A7 | **Folder structure:** `src/app`, `src/components/{ui,layout,shared}`, `src/hooks`, `src/lib`, `src/server/{db,services,validators}`, `src/types`, `worker/`, `docs/`. | Clear ownership boundaries from the start. |
+| A7 | **Folder structure:** `src/app`, `src/components/{ui,layout,shared}`, `src/hooks`, `src/i18n`, `src/lib`, `src/server/{db,services,validators}`, `src/types`, `worker/`, `docs/`. | Clear ownership boundaries from the start. |
+| A8 | **Locale-prefixed routes** (`/ar/...` default, `/en/...`) with the root layout in `src/app/[locale]/layout.tsx`; `src/proxy.ts` redirects unprefixed paths using the `NEXT_LOCALE` cookie. Strings live in typed dictionaries (`src/i18n/dictionaries/{ar,en}.ts`). | Server-rendered `lang`/`dir`, both locales statically prerendered, no runtime i18n library, works with `cacheComponents`. |
+| A9 | **Theme via CSS `light-dark()` tokens + an in-repo `ThemeProvider`** (Light / Dark / System stored in `localStorage` under `theme`). `next-themes` and any inline theme script were removed because the root-layout `<script>` triggers a React 19 dev error when the layout re-renders on client navigation. | One token declaration for both themes, no scripts in the React tree, clean dev console; first paint follows the OS (a saved choice that differs from the OS may show one frame of the OS theme on hard load). |
 
 ## Phase Status
 
 | Phase | Name | Status |
 | --- | --- | --- |
-| 01 | Project Foundation | Implemented — awaiting review |
-| 02 | UI Foundation | Not started |
+| 01 | Project Foundation | Accepted |
+| 02 | UI Foundation | Implemented — awaiting review |
 | 03 | Database & Backend Architecture | Not started |
 | 04 | Platforms Management | Not started |
 | 05 | Goals Management | Not started |
@@ -80,6 +83,13 @@ as a historical record so charts can be built from saved snapshots.
 
 Per-phase task checklists live in `docs/phases/PHASE_XX.md`.
 
+## Decisions Resolved from Roadmap §7
+
+| # | Question | Decision | Phase |
+| --- | --- | --- | --- |
+| D1 | Dark only, light only, or both? | Both, plus System: Light / Dark / System switcher in the header | 02 |
+| — | Interface language | Arabic **RTL** by default, with an English (LTR) toggle in the header | 02 |
+
 ## Open Decisions (from Roadmap §7)
 
 These are intentionally unresolved. Do not invent an answer; resolve them when
@@ -87,7 +97,6 @@ the related phase starts or earlier if the user decides.
 
 | # | Question | Needed by |
 | --- | --- | --- |
-| D1 | Dark only, light only, or both? | Phase 02 (theme structure) |
 | D2 | Manual tracking, automatic tracking, or both? | Phase 05/06 (goal `currentValue` source) |
 | D3 | Scope limited to Goals + Analytics, or content management too? | Phase 04/05 |
 | D4 | Local only or online deployment? | Phase 03 (DB hosting) / Phase 12 |
@@ -100,20 +109,28 @@ the related phase starts or earlier if the user decides.
 
 These are placeholders for engineering only, not product decisions:
 
-- **Theme (D1):** shadcn's default light + dark CSS variables exist in
-  `globals.css`, but no theme switcher or preference is implemented in Phase 01.
 - **Goal scope (D5):** the database schema is not designed yet.
 
 ## Current State
 
-- Home page (`/`) is a static "foundation ready" placeholder using design tokens.
-- No database, no API routes, no platform integration, no mock data.
+- App shell (Phase 02) is in place: dark navy sidebar (icon-collapsible on
+  desktop, sheet on mobile, right side in Arabic / left in English), sticky
+  header with section label, language switch, and Light / Dark / System theme
+  menu, on a dot-grid workspace.
+- Routes: `/ar` (overview), `/ar/platforms`, `/ar/goals`, `/ar/analytics`,
+  `/ar/settings`; the same under `/en`. Every route shows an honest
+  "not built yet" placeholder naming the future phase, plus localized loading,
+  error, and 404 states. No mock data is shown.
+- No database, no API routes, no platform integration, no real dashboard
+  metrics yet.
 - `AGENTS.md` is generated by Next.js 16.5 and reminds agents to read
   `node_modules/next/dist/docs/` before writing Next.js code.
 
 ## Documentation Map
 
-- `README.md` — setup, scripts, structure, conventions.
-- `docs/architecture/SYSTEM_DESIGN.md` — system overview and data flow.
+- `README.md` — setup, scripts, routes, structure, conventions.
+- `docs/architecture/SYSTEM_DESIGN.md` — system overview, frontend shell,
+  routing/theme design, and data flow.
 - `docs/phases/PHASE_01.md` — Phase 01 checklist and verification record.
+- `docs/phases/PHASE_02.md` — Phase 02 checklist, decisions, and verification.
 - `Content_Hub_Development_Roadmap (1).md` — original roadmap (source of truth).

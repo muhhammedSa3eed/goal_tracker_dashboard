@@ -1,7 +1,7 @@
 # System Design — Content Hub
 
-> This document grows with the project. It currently records the architecture
-> decided in Phase 01 and the intended shape of the system. Components marked
+> This document grows with the project. It records the architecture decided in
+> Phases 01–02 and the intended shape of the system. Components marked
 > **planned** do not exist yet.
 
 ## 1. High-Level Architecture
@@ -57,17 +57,67 @@
 | Path | Responsibility |
 | --- | --- |
 | `src/app/` | Routing, layouts, pages, loading/error/not-found UI, Route Handlers, Server Actions |
-| `src/components/ui/` | shadcn/ui primitives (source-owned) |
-| `src/components/layout/` | App shell: sidebar, header, navigation (Phase 02) |
-| `src/components/shared/` | Reusable composite components: stat cards, tables, state views |
-| `src/hooks/` | Client hooks |
-| `src/lib/` | Pure helpers: `cn`, formatting, date utilities |
+| `src/app/[locale]/` | Root layout (`<html lang dir>`), locale layout shell, error/not-found boundaries; `(app)/` holds the five placeholder pages and their loading skeleton |
+| `src/proxy.ts` | Next 16 request proxy: redirects unprefixed paths to `/<locale>` (Phase 02) |
+| `src/i18n/` | Locale config (`ar`, `en`, direction), typed dictionaries, server-side dictionary loader |
+| `src/components/ui/` | shadcn/ui primitives (source-owned), RTL-ready |
+| `src/components/layout/` | App shell: sidebar, header, page header, language/theme switchers, theme provider (Phase 02) |
+| `src/components/shared/` | Reusable composite components: `SignalMark`, `PlaceholderPage`, `PlaceholderState` (more in later phases) |
+| `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
+| `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), formatting, date utilities |
 | `src/server/db/` | Prisma client singleton and data access functions (Phase 03) |
 | `src/server/services/` | Business rules, independent of UI and HTTP |
 | `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03) |
 | `src/types/` | Shared TypeScript types |
 | `worker/` | Standalone Node.js scheduler/sync process (Phase 10) |
 | `docs/` | Project context, architecture, phase tracking |
+
+## 2.1 Frontend Foundation (Phase 02)
+
+### Routing & Locales
+
+- Every page lives under `/[locale]/...`; `generateStaticParams` prerenders
+  `ar` and `en`, and the proxy redirects `/` (and other unprefixed paths) to
+  the `NEXT_LOCALE` cookie or `ar`.
+- `src/app/[locale]/layout.tsx` is the root layout: it sets `<html lang dir>`
+  (`rtl` for `ar`, `ltr` for `en`), loads the IBM Plex fonts as CSS variables,
+  and wraps children in `ThemeProvider` → `TooltipProvider` →
+  `SidebarProvider` → `AppSidebar` + `SidebarInset` (`<main>` with `AppHeader`).
+- Strings are plain typed dictionaries (`src/i18n/dictionaries/{en,ar}.ts`,
+  `Dictionary` derived from English). Server components read them via
+  `getDictionary(locale)`; client components receive the needed slice as props.
+  No i18n runtime dependency.
+- `LanguageSwitcher` swaps the first path segment, stores `NEXT_LOCALE` (one
+  year, `SameSite=Lax`, `path=/`), and calls `router.push`; page state such as
+  the current section is preserved.
+
+### Theming & Tokens
+
+- "Signal Room" palette: cool paper light, ink-navy dark, ultramarine primary,
+  amber `--signal` accent; the sidebar stays dark navy in both themes.
+- Each token is declared once as `light-dark(light, dark)`; `:root` uses
+  `color-scheme: light dark`, and `.light` / `.dark` on `<html>` pin the scheme.
+  `ThemeProvider` resolves `light | dark | system` from `localStorage` (key
+  `theme`, default `system`), follows OS changes live, applies the class in a
+  layout effect, and syncs across tabs. No inline script is rendered (React 19
+  dev flags `<script>` in the root layout); first paint follows the OS.
+- `--chart-1..5` are defined for Phase 08; no charts exist yet.
+
+### States & Conventions
+
+- Loading: `src/app/[locale]/(app)/loading.tsx` skeleton (client, localized
+  status label).
+- Error: `src/app/[locale]/error.tsx` — localized alert, `retry()`, optional
+  digest only; raw messages are never shown.
+- Not found: `[locale]/not-found.tsx` plus the `[...notFound]` catch-all that
+  calls `notFound()` with `instant = false`, returning real HTTP 404 responses
+  with the localized UI inside the shell.
+- Placeholders: every current route renders `PlaceholderPage` with a phase
+  badge and no fake data.
+- RTL: shadcn primitives were patched to logical utilities (`ps/pe/ms/me`,
+  `start/end`, `border-s`, `rtl:rotate-180`); `SidebarProvider` takes `dir`,
+  the sidebar side and trigger icon follow it, and tooltips open on the correct
+  side.
 
 ## 3. Data Flow (planned)
 
