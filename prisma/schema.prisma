@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// All DateTime columns use `timestamptz(3)` and represent UTC instants.
+/// Calendar-date semantics (goal start/deadline) are interpreted in the
+/// configured application timezone by the service layer (see src/lib/dates.ts).
+
+enum ConnectionStatus {
+  DISCONNECTED
+  CONNECTED
+  ERROR
+  MANUAL
+}
+
+enum GoalCategory {
+  FOLLOWERS
+  VIEWS
+  POSTS
+  ENGAGEMENT
+  REVENUE
+  CUSTOM
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+  MISSED
+}
+
+enum SyncStatus {
+  SUCCESS
+  FAILED
+  PARTIAL
+}
+
+model Platform {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  accounts     SocialAccount[]
+  goals        Goal[]
+  achievements Achievement[]
+}
+
+model SocialAccount {
+  id                String           @id @default(cuid())
+  platformId        String
+  platform          Platform         @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  displayName       String
+  handle            String
+  url               String
+  externalAccountId String?
+  connectionStatus  ConnectionStatus @default(DISCONNECTED)
+  isActive          Boolean          @default(true)
+  lastSyncedAt      DateTime?        @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(3)
+
+  snapshots MetricSnapshot[]
+  syncLogs  SyncLog[]
+
+  @@unique([platformId, handle])
+  @@index([platformId])
+}
+
+model Goal {
+  id           String       @id @default(cuid())
+  platformId   String?
+  platform     Platform?    @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  title        String
+  category     GoalCategory @default(FOLLOWERS)
+  targetValue  Float
+  currentValue Float        @default(0)
+  unit         String       @default("count")
+  startDate    DateTime     @db.Timestamptz(3)
+  deadline     DateTime     @db.Timestamptz(3)
+  status       GoalStatus   @default(ACTIVE)
+  completedAt  DateTime?    @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  milestones   Milestone[]
+  achievements Achievement[]
+
+  @@index([platformId])
+  @@index([status])
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  goalId      String
+  goal        Goal      @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title       String
+  targetValue Float
+  isReached   Boolean   @default(false)
+  reachedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([goalId])
+}
+
+model MetricSnapshot {
+  id              String        @id @default(cuid())
+  socialAccountId String
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  recordedAt      DateTime      @default(now()) @db.Timestamptz(3)
+  followers       Int?
+  views           Int?
+  postsCount      Int?
+  engagementRate  Float?
+  rawPayload      Json?
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([socialAccountId, recordedAt])
+}
+
+model Achievement {
+  id          String    @id @default(cuid())
+  platformId  String?
+  platform    Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  goalId      String?
+  goal        Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  title       String
+  description String?
+  unlockedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([platformId])
+  @@index([goalId])
+}
+
+model SyncLog {
+  id              String        @id @default(cuid())
+  socialAccountId String
+  socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  status          SyncStatus
+  message         String?
+  startedAt       DateTime      @default(now()) @db.Timestamptz(3)
+  finishedAt      DateTime?     @db.Timestamptz(3)
+
+  @@index([socialAccountId, startedAt])
+}
+
+model AppSettings {
+  id                  String   @id @default("default")
+  timezone            String   @default("Africa/Cairo")
+  autoSyncEnabled     Boolean  @default(false)
+  syncIntervalMinutes Int      @default(60)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+}

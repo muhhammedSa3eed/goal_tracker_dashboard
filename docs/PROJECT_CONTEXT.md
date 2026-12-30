@@ -23,7 +23,7 @@ as a historical record so charts can be built from saved snapshots.
 
 ## Tech Stack
 
-### Installed (Phases 01–02)
+### Installed (Phases 01–04)
 
 | Technology | Version | Notes |
 | --- | --- | --- |
@@ -33,6 +33,9 @@ as a historical record so charts can be built from saved snapshots.
 | Tailwind CSS | 4.3.3 | CSS-first config in `src/app/globals.css`, `@tailwindcss/turbopack` |
 | shadcn/ui | 4.24.1 | `base-nova` style, Base UI primitives, CSS variables, Lucide icons; primitives in `src/components/ui/` patched for RTL logical utilities |
 | IBM Plex fonts | via `next/font/google` | IBM Plex Sans Arabic (Arabic UI), IBM Plex Sans (Latin UI), IBM Plex Mono (labels, references) |
+| Better Auth | 1.7.32 | Login-only (sign-up disabled), SQLite auth store at `data/auth.db` |
+| PostgreSQL + Prisma | Prisma 7.10.1 | `@prisma/adapter-pg` + `pg`; migrations in `prisma/migrations/` |
+| Zod | 4.6.7 | Server-side input validation in `src/server/validators/` |
 | ESLint | 10.x | Flat config, `eslint-config-next` core-web-vitals + typescript |
 | Node.js | ≥ 20.9 | Required by Next.js 16 (developed on Node 24) |
 
@@ -40,9 +43,6 @@ as a historical record so charts can be built from saved snapshots.
 
 | Technology | Purpose | Phase |
 | --- | --- | --- |
-| PostgreSQL | Database | 03 |
-| Prisma ORM | Database access and migrations | 03 |
-| Zod | Server-side input validation | 03 |
 | React Hook Form | Form management | 05 |
 | Recharts | Charts | 08 |
 | Node.js worker | Scheduled sync jobs | 10 |
@@ -63,15 +63,18 @@ as a historical record so charts can be built from saved snapshots.
 | A7 | **Folder structure:** `src/app`, `src/components/{ui,layout,shared}`, `src/hooks`, `src/i18n`, `src/lib`, `src/server/{db,services,validators}`, `src/types`, `worker/`, `docs/`. | Clear ownership boundaries from the start. |
 | A8 | **Locale-prefixed routes** (`/ar/...` default, `/en/...`) with the root layout in `src/app/[locale]/layout.tsx`; `src/proxy.ts` redirects unprefixed paths using the `NEXT_LOCALE` cookie. Strings live in typed dictionaries (`src/i18n/dictionaries/{ar,en}.ts`). | Server-rendered `lang`/`dir`, both locales statically prerendered, no runtime i18n library, works with `cacheComponents`. |
 | A9 | **Theme via CSS `light-dark()` tokens + an in-repo `ThemeProvider`** (Light / Dark / System stored in `localStorage` under `theme`). `next-themes` and any inline theme script were removed because the root-layout `<script>` triggers a React 19 dev error when the layout re-renders on client navigation. | One token declaration for both themes, no scripts in the React tree, clean dev console; first paint follows the OS (a saved choice that differs from the OS may show one frame of the OS theme on hard load). |
+| A10 | **Authenticated UI mutations use session-checked Server Actions** in `src/server/actions/`, delegating to `src/server/services/` + Zod validators + Prisma. | One Next.js backend; `src/proxy.ts` guards pages, actions guard themselves over POST; services stay reusable by the future worker. |
+| A11 | **Every `DateTime` column is `TIMESTAMPTZ(3)` (UTC instants).** Local calendar interpretation uses `AppSettings.timezone` (`Africa/Cairo` default) via `src/lib/dates.ts`. | Removes DB/session timezone ambiguity across app and worker. |
+| A12 | **Platform accounts created in the UI are `MANUAL` records**, never marked API-connected, with `lastSyncedAt = null`. | No fake connection or sync status before OAuth/API integration (Phase 09). |
 
 ## Phase Status
 
 | Phase | Name | Status |
 | --- | --- | --- |
 | 01 | Project Foundation | Accepted |
-| 02 | UI Foundation | Implemented — awaiting review |
-| 03 | Database & Backend Architecture | Not started |
-| 04 | Platforms Management | Not started |
+| 02 | UI Foundation | Accepted |
+| 03 | Database & Backend Architecture | Implemented — awaiting review (baseline used for Phase 04) |
+| 04 | Platforms Management | Implemented — awaiting review |
 | 05 | Goals Management | Not started |
 | 06 | Goals Tracking System | Not started |
 | 07 | Dashboard Overview | Not started |
@@ -109,7 +112,10 @@ the related phase starts or earlier if the user decides.
 
 These are placeholders for engineering only, not product decisions:
 
-- **Goal scope (D5):** the database schema is not designed yet.
+- **Goal scope (D5):** `Goal.platformId` is nullable so goals can be global or
+  tied to one platform; no goal UI exists before Phase 05.
+- **Manual tracking (D2):** Phase 04 adds manual account records with
+  `MANUAL` connection status; no metric source is assumed yet.
 
 ## Current State
 
@@ -117,12 +123,18 @@ These are placeholders for engineering only, not product decisions:
   desktop, sheet on mobile, right side in Arabic / left in English), sticky
   header with section label, language switch, and Light / Dark / System theme
   menu, on a dot-grid workspace.
-- Routes: `/ar` (overview), `/ar/platforms`, `/ar/goals`, `/ar/analytics`,
-  `/ar/settings`; the same under `/en`. Every route shows an honest
-  "not built yet" placeholder naming the future phase, plus localized loading,
-  error, and 404 states. No mock data is shown.
-- No database, no API routes, no platform integration, no real dashboard
-  metrics yet.
+- Login-only Better Auth flow: public sign-up disabled, owner account created
+  via `npm run auth:create-user`, `src/proxy.ts` redirects unauthenticated page
+  requests to `/{locale}/login`.
+- PostgreSQL + Prisma baseline (Phase 03): 8 entities, 2 applied migrations,
+  `@prisma/adapter-pg` singleton, Zod validators, `ActionResult` error mapping,
+  and UTC `TIMESTAMPTZ(3)` timestamps.
+- Platforms Management (Phase 04): `/ar/platforms` and `/en/platforms` plus
+  `/{locale}/platforms/{youtube,instagram,tiktok}` detail pages. Create, edit,
+  pause/resume, and delete (with confirmation) for real social accounts;
+  duplicate handle/URL prevention; honest `MANUAL` / "Never synced" status.
+- Overview, Goals, Analytics, and Settings still show honest "not built yet"
+  placeholders naming their phases. No mock data is shown.
 - `AGENTS.md` is generated by Next.js 16.5 and reminds agents to read
   `node_modules/next/dist/docs/` before writing Next.js code.
 
@@ -133,4 +145,6 @@ These are placeholders for engineering only, not product decisions:
   routing/theme design, and data flow.
 - `docs/phases/PHASE_01.md` — Phase 01 checklist and verification record.
 - `docs/phases/PHASE_02.md` — Phase 02 checklist, decisions, and verification.
+- `docs/phases/PHASE_03.md` — Phase 03 database/backend checklist and verification.
+- `docs/phases/PHASE_04.md` — Phase 04 platforms management checklist and verification.
 - `Content_Hub_Development_Roadmap (1).md` — original roadmap (source of truth).

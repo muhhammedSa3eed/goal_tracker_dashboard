@@ -1,7 +1,7 @@
 # System Design — Content Hub
 
 > This document grows with the project. It records the architecture decided in
-> Phases 01–02 and the intended shape of the system. Components marked
+> Phases 01–04 and the intended shape of the system. Components marked
 > **planned** do not exist yet.
 
 ## 1. High-Level Architecture
@@ -30,7 +30,7 @@
                                 │ SQL
                                 ▼
                      ┌─────────────────────┐
-                     │   PostgreSQL        │  (planned — Phase 03)
+                     │   PostgreSQL        │  (Phase 03)
                      └─────────▲───────────┘
                                │ SQL
 ┌──────────────────────────────┴────────────────────────────────────────────┐
@@ -57,17 +57,19 @@
 | Path | Responsibility |
 | --- | --- |
 | `src/app/` | Routing, layouts, pages, loading/error/not-found UI, Route Handlers, Server Actions |
-| `src/app/[locale]/` | Root layout (`<html lang dir>`), locale layout shell, error/not-found boundaries; `(app)/` holds the five placeholder pages and their loading skeleton |
-| `src/proxy.ts` | Next 16 request proxy: redirects unprefixed paths to `/<locale>` (Phase 02) |
+| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (`platforms/` + `[slug]/` real, others placeholders) and their loading skeleton |
+| `src/proxy.ts` | Next 16 request proxy: locale redirects + Better Auth session guard for localized pages (Phases 02, auth, 04) |
 | `src/i18n/` | Locale config (`ar`, `en`, direction), typed dictionaries, server-side dictionary loader |
 | `src/components/ui/` | shadcn/ui primitives (source-owned), RTL-ready |
 | `src/components/layout/` | App shell: sidebar, header, page header, language/theme switchers, theme provider (Phase 02) |
 | `src/components/shared/` | Reusable composite components: `SignalMark`, `PlaceholderPage`, `PlaceholderState` (more in later phases) |
+| `src/components/platforms/` | Platforms UI: manager (client), streamed data region + skeleton (server) (Phase 04) |
 | `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
-| `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), formatting, date utilities |
-| `src/server/db/` | Prisma client singleton and data access functions (Phase 03) |
-| `src/server/services/` | Business rules, independent of UI and HTTP |
-| `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03) |
+| `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`) |
+| `src/server/actions/` | Session-checked Server Actions for authenticated mutations (Phase 03/04) |
+| `src/server/db/` | Prisma 7 client singleton (`PrismaPg` adapter) and data access (Phase 03) |
+| `src/server/services/` | Business rules, independent of UI and HTTP (Phase 03/04) |
+| `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03/04) |
 | `src/types/` | Shared TypeScript types |
 | `worker/` | Standalone Node.js scheduler/sync process (Phase 10) |
 | `docs/` | Project context, architecture, phase tracking |
@@ -112,46 +114,67 @@
 - Not found: `[locale]/not-found.tsx` plus the `[...notFound]` catch-all that
   calls `notFound()` with `instant = false`, returning real HTTP 404 responses
   with the localized UI inside the shell.
-- Placeholders: every current route renders `PlaceholderPage` with a phase
-  badge and no fake data.
+- Placeholders: Overview, Goals, Analytics, and Settings render
+  `PlaceholderPage` with a phase badge and no fake data. Platforms renders real
+  PostgreSQL data behind a `<Suspense>` boundary.
 - RTL: shadcn primitives were patched to logical utilities (`ps/pe/ms/me`,
   `start/end`, `border-s`, `rtl:rotate-180`); `SidebarProvider` takes `dir`,
   the sidebar side and trigger icon follow it, and tooltips open on the correct
   side.
 
-## 3. Data Flow (planned)
+## 3. Data Flow
 
-1. **Requests:** UI → Server Action or Route Handler → validate input (Zod) →
-   service → Prisma → PostgreSQL.
-2. **Sync:** worker scheduler wakes on a fixed short interval, reads sync
-   settings from the database, selects only accounts whose `nextSyncAt` is due,
-   calls the platform integration, and appends a new `MetricSnapshot` plus a
-   `SyncLog` entry.
-3. **History:** snapshots are append-only; a newer measurement never overwrites
+1. **Reads:** page shell (static/cached) → `<Suspense>` → `connection()` +
+   service → Prisma → PostgreSQL → serialized props to client UI.
+2. **Writes:** client UI → Server Action (`auth.api.getSession` guard) →
+   Zod validation → service (business rules, duplicate checks) → Prisma →
+   PostgreSQL → `revalidatePath` + `router.refresh()`.
+3. **Sync (planned, Phases 09–10):** worker scheduler reads `AppSettings`,
+   selects due accounts, calls official platform APIs, and appends
+   `MetricSnapshot` + `SyncLog` rows.
+4. **History:** snapshots are append-only; a newer measurement never overwrites
    older ones, and a failed sync never deletes the last successful data.
-4. **Rendering:** pages read aggregated data through services; charts and goal
-   progress are derived from stored snapshots and goal records.
+5. **Rendering (planned, Phases 07–08):** pages read aggregated data through
+   services; charts and goal progress derive from stored snapshots and goals.
 
 ## 4. Error Handling & Validation Principles
 
-- Validate all external input on the server with Zod (Phase 03).
-- Services raise typed/domain errors; Route Handlers and Server Actions map them
-  to safe client responses.
-- Error messages and logs must not contain secrets, tokens, or raw database
-  connection details.
+- Validate all external input on the server with Zod (`src/server/validators/`).
+- Services raise `AppError`; `toActionError()` maps domain errors, Zod errors,
+  and Prisma `P2002`/`P2025` to a safe `ActionResult<T>` for the client.
+- Prisma's own query/error logger is disabled; server logs record only the
+  error class name, never SQL, connection strings, tokens, or stack traces.
 - Platform failures must be isolated per account so one failing platform does
-  not block the others.
+  not block the others (when API sync is implemented).
 
-## 5. Date & Time Handling (to be finalized in Phase 03)
+## 5. Date & Time Handling (Phase 03)
 
-- Store instants in UTC (`timestamptz` / `DateTime`).
-- Goal start dates and deadlines are calendar dates; interpret them in the
-  app's configured timezone (Settings, Phase 11).
-- Consistent handling will be documented in detail once the schema is approved.
+- All `DateTime` columns are `TIMESTAMPTZ(3)` UTC instants.
+- `src/lib/dates.ts` provides `toUtcDate`, `formatInTimezone` (default
+  `Africa/Cairo`), and `isValidDateRange`.
+- Goal start dates and deadlines are calendar dates interpreted in the app's
+  configured timezone (`AppSettings.timezone`, editable in Phase 11).
+- Display labels are formatted on the server before passing to client
+  components to avoid locale/timezone hydration mismatches.
 
-## 6. Database Schema
+## 6. Database Schema (Phase 03)
 
-Not designed yet — Phase 03. The roadmap lists initial candidate entities
-(`Platform`, `SocialAccount`, `Goal`, `Milestone`, `MetricSnapshot`,
-`Achievement`, `SyncLog`, `AppSettings`/`SyncSettings`) for review before any
-migration is written.
+Migrations: `prisma/migrations/20261230080657_init` (enums, tables, indexes,
+foreign keys) and `20261230100000_utc_timestamps` (all `DateTime` columns →
+`TIMESTAMPTZ(3)`).
+
+| Entity | Key fields & constraints |
+| --- | --- |
+| `Platform` | unique `slug`; fixed three rows (`youtube`, `instagram`, `tiktok`) ensured idempotently; `onDelete: Restrict` from accounts |
+| `SocialAccount` | `platformId` FK, `displayName`, `handle`, `url`, `externalAccountId?`, `connectionStatus` (`DISCONNECTED` default, `MANUAL` for UI-created accounts), `isActive`, `lastSyncedAt?`; unique `[platformId, handle]` |
+| `Goal` | nullable `platformId` (`SetNull`), `category`, `targetValue`, `currentValue`, `unit`, `startDate`, `deadline`, `status`, `completedAt?` |
+| `Milestone` | `goalId` FK (`Cascade`), `title`, `targetValue`, `isReached`, `reachedAt?` |
+| `MetricSnapshot` | `socialAccountId` FK (`Cascade`), `recordedAt`, nullable `followers`, `views`, `postsCount`, `engagementRate`, `rawPayload`; index `[socialAccountId, recordedAt]` |
+| `Achievement` | nullable `platformId`/`goalId` (`SetNull`), `title`, `description?`, `unlockedAt` |
+| `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `message?`, `startedAt`, `finishedAt?` |
+| `AppSettings` | singleton `id = "default"`, `timezone`, `autoSyncEnabled`, `syncIntervalMinutes` |
+
+Phase 04 duplicate rules: one account per `(platform, normalized handle)` and
+per `(platform, normalized URL)`. Handles are lowercased with leading `@`
+removed; URLs are compared case-insensitively on host/path with trailing
+slashes removed.

@@ -4,10 +4,11 @@ A personal dashboard for tracking social media performance and goals across
 **YouTube**, **Instagram**, and **TikTok** — audience growth, views, measurable
 goals, charts, and reports.
 
-> **Status:** Phase 01 (Project Foundation) is accepted; Phase 02 (UI
-> Foundation) is implemented and awaiting review. The dashboard pages are honest
-> placeholders, and the database and platform integrations are not built yet.
-> No sample or mock data is shown anywhere.
+> **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture)
+> and 04 (Platforms Management) implemented and awaiting review. Platform
+> accounts can be managed against a real PostgreSQL database; Overview, Goals,
+> Analytics, and Settings remain honest placeholders. No sample or mock data is
+> shown anywhere.
 
 ## Tech Stack
 
@@ -19,18 +20,20 @@ goals, charts, and reports.
 | [Tailwind CSS](https://tailwindcss.com) | 4.x | Styling |
 | [shadcn/ui](https://ui.shadcn.com) | 4.x (`base-nova`, Base UI) | UI components (source owned by this repo) |
 | IBM Plex Sans Arabic / Sans / Mono | via `next/font/google` | UI fonts for Arabic, Latin, and mono labels |
+| [Better Auth](https://www.better-auth.com) | 1.7.32 | Login-only authentication (sign-up disabled) |
+| [PostgreSQL](https://www.postgresql.org) + [Prisma](https://www.prisma.io) | Prisma 7.10.1 (`@prisma/adapter-pg`) | Database, migrations, typed queries |
+| [Zod](https://zod.dev) | 4.x | Server-side input validation |
 | [ESLint](https://eslint.org) | 10.x (`eslint-config-next`) | Linting |
 
-Planned for later phases (not installed yet): PostgreSQL, Prisma, Zod, React
-Hook Form, Recharts, and a standalone Node.js worker.
+Planned for later phases (not installed yet): React Hook Form, Recharts, and a
+standalone Node.js worker.
 
 ## Prerequisites
 
 - **Node.js 20.9 or newer** (developed on Node 24)
 - **npm** (the repo uses `package-lock.json`; do not mix package managers)
+- **PostgreSQL** (running locally or reachable via `DATABASE_URL`)
 - Git
-
-PostgreSQL is **not required** until Phase 03.
 
 ## Getting Started
 
@@ -38,22 +41,25 @@ PostgreSQL is **not required** until Phase 03.
 # 1. Install dependencies
 npm install
 
-# 2. Create your local environment file (optional in Phase 01)
+# 2. Create your local environment file and fill in the values
 cp .env.example .env.local        # macOS / Linux / Git Bash
 # Copy-Item .env.example .env.local   # PowerShell
 
-# 3. Start the development server
+# 3. Apply migrations and generate the Prisma client
+npm run db:migrate
+npm run db:generate
+
+# 4. Create the single dashboard login account (public sign-up is disabled)
+npm run auth:create-user -- you@example.com 'your-password' "Your Name"
+
+# 5. Start the development server
 npm run dev
 ```
 
 Open <http://localhost:3000> — the proxy redirects `/` to `/ar` (Arabic, RTL by
 default) or to `/en` (English, LTR) when the `NEXT_LOCALE=en` cookie is set.
-Use the language switch in the header to change locale; the current section is
-kept.
-
-`.env.local` is git-ignored and must never be committed. No phase reads
-environment variables yet; the keys in `.env.example` are placeholders reserved
-for later phases and documented there.
+Unauthenticated requests redirect to `/{locale}/login`. `.env.local` is
+git-ignored and must never be committed; `.env.example` documents every key.
 
 ## Scripts
 
@@ -64,6 +70,10 @@ for later phases and documented there.
 | `npm run start` | Serve the production build |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Run the TypeScript compiler without emitting files |
+| `npm run db:migrate` | Apply pending Prisma migrations (`migrate deploy`) |
+| `npm run db:dev` | Create/apply a migration in development (`migrate dev`) |
+| `npm run db:generate` | Regenerate the Prisma client |
+| `npm run auth:create-user` | Create/login-enable the owner account in `data/auth.db` |
 
 ## Architecture Decision
 
@@ -76,15 +86,17 @@ for later phases and documented there.
 
 More detail: [docs/architecture/SYSTEM_DESIGN.md](docs/architecture/SYSTEM_DESIGN.md).
 
-## Routes & Interface (Phase 02)
+## Routes & Interface
 
 | Route | Section | Current content |
 | --- | --- | --- |
 | `/ar`, `/en` | Overview | Placeholder (Phase 07) |
-| `/ar/platforms`, `/en/platforms` | Platforms | Placeholder (Phase 04) |
+| `/ar/platforms`, `/en/platforms` | Platforms | Real accounts for YouTube / Instagram / TikTok: add, edit, pause/resume, delete with confirmation; manual/unconnected status |
+| `/ar/platforms/{youtube,instagram,tiktok}`, `/en/...` | Platform detail | Same management controls scoped to one platform |
 | `/ar/goals`, `/en/goals` | Goals | Placeholder (Phase 05) |
 | `/ar/analytics`, `/en/analytics` | Analytics | Placeholder (Phase 08) |
 | `/ar/settings`, `/en/settings` | Settings | Placeholder (Phase 11) |
+| `/ar/login`, `/en/login` | Sign in | Login-only Better Auth form (no public sign-up) |
 
 - **Layout:** collapsible sidebar (icon rail on desktop, sheet on mobile; right
   side in Arabic, left in English), sticky header with the current section,
@@ -111,17 +123,21 @@ src/
 ├── components/
 │   ├── ui/               # shadcn/ui primitives (generated, owned by this repo)
 │   ├── layout/           # App shell: sidebar, header, switchers, theme provider
-│   └── shared/           # Reusable app components (SignalMark, placeholders…)
+│   ├── shared/           # Reusable app components (SignalMark, placeholders…)
+│   └── platforms/        # Platforms manager, streamed data region, skeleton
 ├── hooks/                # Client-side React hooks (use-mobile, use-mounted)
 ├── i18n/                 # Locale config, typed dictionaries, dictionary loader
-├── lib/                  # Framework-agnostic helpers (cn, theme constants, …)
-├── proxy.ts              # Redirects unprefixed paths to /ar or /en
+├── lib/                  # Helpers: cn, dates, errors, prisma re-export
+├── proxy.ts              # Locale redirects + Better Auth session guard
 ├── server/
-│   ├── db/               # Prisma client and data access (Phase 03)
-│   ├── services/         # Business logic, independent of UI (Phase 03+)
-│   └── validators/       # Zod schemas for server-side validation (Phase 03+)
+│   ├── actions/          # Session-checked Server Actions
+│   ├── db/               # Prisma 7 client (PrismaPg adapter)
+│   ├── services/         # Business logic, independent of UI and HTTP
+│   └── validators/       # Zod schemas for server-side validation
 └── types/                # Shared TypeScript types
 
+prisma/                   # Schema and SQL migrations
+scripts/                  # auth:create-user CLI
 worker/                   # Standalone Node.js background worker (Phase 10)
 docs/
 ├── PROJECT_CONTEXT.md    # Stable project summary, stack, decisions, status
@@ -154,6 +170,10 @@ neutral base color, CSS variables, Lucide icons, `@/*` import alias).
   verification notes.
 - [docs/phases/PHASE_02.md](docs/phases/PHASE_02.md) — Phase 02 UI foundation
   checklist, decisions, and verification notes.
+- [docs/phases/PHASE_03.md](docs/phases/PHASE_03.md) — Phase 03 database/backend
+  checklist, decisions, and verification notes.
+- [docs/phases/PHASE_04.md](docs/phases/PHASE_04.md) — Phase 04 platforms
+  management checklist, decisions, and verification notes.
 - `Content_Hub_Development_Roadmap (1).md` — the source roadmap (kept untouched).
 
 ## Conventions
