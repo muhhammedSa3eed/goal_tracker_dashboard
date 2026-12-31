@@ -71,6 +71,12 @@ does not say whether `localhost` is accepted. Saving the address in step 3 shows
 Open the app at `APP_BASE_URL`, go to **Platforms**, add the account with its exact
 handle, and choose **Connect**. Signing in to a different account is refused.
 
+To keep counts updating by themselves, leave this running in a second terminal:
+
+```powershell
+npm run worker
+```
+
 ## If something goes wrong
 
 | Message | What to check |

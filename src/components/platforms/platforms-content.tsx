@@ -5,8 +5,11 @@ import {
   getManualEntries,
   getPlatformsWithAccounts,
 } from "@/server/services/platforms";
-import { getAppTimezone } from "@/server/services/settings";
-import { formatInTimezone } from "@/lib/dates";
+import { getAppTimezone, getSyncSettings } from "@/server/services/settings";
+import { formatDateTime, formatInTimezone } from "@/lib/dates";
+import { isWorkerRunning } from "@/lib/sync-schedule";
+import { SyncStatus } from "@/components/platforms/sync-status";
+import { getWorkerLastSeen } from "@/server/services/sync-scheduler";
 import { isConnectable } from "@/lib/platform-metrics";
 import { getProviderConfig } from "@/server/integrations";
 import { createFormatters } from "@/lib/format";
@@ -71,12 +74,15 @@ export async function PlatformsContent({
   const params = await searchParams;
   const t = getDictionary(locale);
 
-  let platforms, entries, timeZone: string;
+  let platforms, entries, timeZone: string, syncSettings, workerLastSeen;
   try {
-    [platforms, entries, timeZone] = await Promise.all([
+    [platforms, entries, timeZone, syncSettings, workerLastSeen] =
+      await Promise.all([
       getPlatformsWithAccounts(),
       getManualEntries(),
       getAppTimezone(),
+      getSyncSettings(),
+      getWorkerLastSeen(),
     ]);
   } catch {
     return (
@@ -87,6 +93,15 @@ export async function PlatformsContent({
   }
 
   const { dateLocale, number } = createFormatters(locale);
+  const now = new Date();
+  const isWorkerUp = isWorkerRunning(workerLastSeen, now);
+  // Only promise a next sync that will really happen.
+  const nextSyncLabel = (nextSyncAt: Date) =>
+    !isWorkerUp || !syncSettings.isEnabled
+      ? null
+      : nextSyncAt <= now
+        ? t.connections.nextSyncSoon
+        : formatDateTime(nextSyncAt, dateLocale, timeZone);
   const serialized: SerializedPlatform[] = platforms
     .filter((platform) => !slug || platform.slug === slug)
     .map((platform) => ({
@@ -108,8 +123,21 @@ export async function PlatformsContent({
         isActive: account.isActive,
         lastSyncError: account.lastSyncError,
         lastSyncedLabel: account.lastSyncedAt
-          ? formatInTimezone(account.lastSyncedAt, dateLocale, timeZone)
+          ? formatDateTime(account.lastSyncedAt, dateLocale, timeZone)
           : null,
+        nextSyncLabel:
+          account.nextSyncAt &&
+          account.isActive &&
+          account.connectionStatus === "CONNECTED"
+            ? nextSyncLabel(account.nextSyncAt)
+            : null,
+        syncs: account.syncLogs.map((sync) => ({
+          id: sync.id,
+          isSuccess: sync.status === "SUCCESS",
+          trigger: sync.trigger,
+          reason: sync.message,
+          atLabel: formatDateTime(sync.startedAt, dateLocale, timeZone),
+        })),
         followers: account.latestFollowers?.followers ?? null,
         entries: (entries.get(account.id) ?? []).map((entry) => ({
           id: entry.id,
@@ -135,6 +163,16 @@ export async function PlatformsContent({
   return (
     <div className="flex flex-col gap-5">
       <ConnectResult params={params} c={t.connections} />
+      {serialized.some(({ accounts }) =>
+        accounts.some((account) => account.connectionStatus === "CONNECTED")
+      ) ? (
+        <SyncStatus
+          locale={locale}
+          isEnabled={syncSettings.isEnabled}
+          isWorkerRunning={isWorkerUp}
+          intervalMinutes={syncSettings.intervalMinutes}
+        />
+      ) : null}
       <PlatformsManager
         locale={locale}
         platforms={serialized}

@@ -56,6 +56,16 @@ export type SerializedAccount = {
   /** Category of the last sync failure, or null. */
   lastSyncError: string | null;
   lastSyncedLabel: string | null;
+  /** Null when no automatic sync is coming. */
+  nextSyncLabel: string | null;
+  /** The latest sync attempts, newest first. */
+  syncs: {
+    id: string;
+    isSuccess: boolean;
+    trigger: "CONNECT" | "MANUAL" | "SCHEDULED";
+    reason: string | null;
+    atLabel: string;
+  }[];
   followers: number | null;
   /** Latest count and the date it was recorded. */
   followersLabel: string | null;
@@ -409,6 +419,11 @@ export function PlatformsManager({
                               {p.lastSync}:{" "}
                               {account.lastSyncedLabel ?? p.neverSynced}
                             </span>
+                            {account.nextSyncLabel ? (
+                              <span>
+                                {t.connections.nextSync}: {account.nextSyncLabel}
+                              </span>
+                            ) : null}
                           </div>
                           {platform.connection === "manual" ? (
                             <p className="mt-2 text-xs leading-5 text-muted-foreground">

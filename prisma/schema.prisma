@@ -87,6 +87,15 @@ model PlatformConnection {
   accessTokenExpiresAt DateTime      @db.Timestamptz(3)
   createdAt            DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
+  /// When the worker syncs this account next.
+  nextSyncAt           DateTime      @default(now()) @db.Timestamptz(3)
+  /// Temporary failures in a row, for the retry delays.
+  failedAttempts       Int           @default(0)
+  /// Held by the one sync allowed to run, until it finishes or expires.
+  syncLeaseId          String?
+  syncLeaseUntil       DateTime?     @db.Timestamptz(3)
+
+  @@index([nextSyncAt])
 }
 
 model Goal {
@@ -173,11 +182,18 @@ model Achievement {
   @@index([platformId])
 }
 
+enum SyncTrigger {
+  CONNECT
+  MANUAL
+  SCHEDULED
+}
+
 model SyncLog {
   id              String        @id @default(cuid())
   socialAccountId String
   socialAccount   SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
   status          SyncStatus
+  trigger         SyncTrigger   @default(MANUAL)
   message         String?
   startedAt       DateTime      @default(now()) @db.Timestamptz(3)
   finishedAt      DateTime?     @db.Timestamptz(3)
@@ -188,7 +204,13 @@ model SyncLog {
 model AppSettings {
   id                  String   @id @default("default")
   timezone            String   @default("Africa/Cairo")
-  autoSyncEnabled     Boolean  @default(false)
-  syncIntervalMinutes Int      @default(60)
+  autoSyncEnabled     Boolean  @default(true)
+  syncIntervalMinutes Int      @default(360)
   updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// Sign of life of the background worker (a single row).
+model WorkerStatus {
+  id         String   @id @default("default")
+  lastSeenAt DateTime @db.Timestamptz(3)
 }

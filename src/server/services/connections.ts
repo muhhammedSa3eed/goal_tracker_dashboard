@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type SyncTrigger } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { AppError, toActionError, type ActionResult } from "@/lib/errors";
 import { isConnectable, type ConnectablePlatform } from "@/lib/platform-metrics";
@@ -11,15 +11,27 @@ import {
 import {
   prepareRevocation,
   readTokens,
-  saveTokens,
+  saveNewConnection,
+  saveRenewedTokens,
 } from "@/server/services/connection-tokens";
 import { refreshAutomaticGoals } from "@/server/services/goal-automation";
+import { getSyncSettings } from "@/server/services/settings";
+import {
+  finishLease,
+  LeaseLostError,
+  takeLease,
+} from "@/server/services/sync-lease";
+import {
+  planAfterFailure,
+  planAfterSuccess,
+  RATE_LIMIT_PAUSE_MINUTES,
+} from "@/lib/sync-schedule";
 import {
   connectionInputSchema,
   normalizeHandle,
 } from "@/server/validators/social-account";
 
-/** Minimum time between two successful syncs of one account. */
+/** Minimum time between two attempts to sync one account by hand. */
 const SYNC_COOLDOWN_MS = 60_000;
 
 export type ConnectOutcome =
@@ -42,6 +54,7 @@ async function saveProfile(
   tx: Prisma.TransactionClient,
   accountId: string,
   profile: ProviderProfile,
+  trigger: SyncTrigger,
   startedAt: Date
 ) {
   const now = new Date();
@@ -67,6 +80,7 @@ async function saveProfile(
     data: {
       socialAccountId: accountId,
       status: "SUCCESS",
+      trigger,
       startedAt,
       finishedAt: now,
     },
@@ -103,9 +117,15 @@ export async function completeConnection(
       };
     }
 
+    const { intervalMinutes } = await getSyncSettings();
     await prisma.$transaction(async (tx) => {
-      await saveTokens(tx, account.id, tokens);
-      await saveProfile(tx, account.id, profile, startedAt);
+      await saveNewConnection(
+        tx,
+        account.id,
+        tokens,
+        planAfterSuccess(new Date(), intervalMinutes)
+      );
+      await saveProfile(tx, account.id, profile, "CONNECT", startedAt);
     });
   } catch (error) {
     if (
@@ -121,74 +141,141 @@ export async function completeConnection(
 }
 
 /**
- * Fetch one account's current counts. A failure is logged and never changes
- * saved counts; only a dead token marks the account as needing a new sign-in.
+ * Fetch one account's current counts while holding its lease. A failure is
+ * logged and never changes saved counts; only a dead token marks the account as
+ * needing a new sign-in. Returns null on success, or why nothing was saved.
  */
+async function runSync(
+  accountId: string,
+  trigger: SyncTrigger
+): Promise<ProviderErrorKind | "SKIPPED" | null> {
+  const isScheduled = trigger === "SCHEDULED";
+  const startedAt = new Date();
+  const leaseId = await takeLease(accountId, { onlyIfDue: isScheduled });
+  if (!leaseId) return "SKIPPED";
+
+  // Read after taking the lease, so these are the tokens it protects.
+  const account = await prisma.socialAccount.findUnique({
+    where: { id: accountId },
+    include: { platform: true, connection: true },
+  });
+  const { intervalMinutes } = await getSyncSettings();
+  if (!account?.connection) return "SKIPPED";
+
+  try {
+    if (!isConnectable(account.platform.slug)) {
+      throw new ProviderError("UNEXPECTED");
+    }
+    const config = getProviderConfig(account.platform.slug);
+    if (!config) throw new ProviderError("SETUP");
+    const provider = PROVIDERS[account.platform.slug];
+    let tokens = readTokens(account.connection);
+    const renewed = await provider.renew(config, tokens);
+    if (renewed) {
+      // Saved at once, so a failed fetch never loses a renewed token.
+      await saveRenewedTokens(accountId, leaseId, renewed);
+      tokens = renewed;
+    }
+    const profile = await provider.fetchProfile(tokens.accessToken);
+    if (profile.externalId !== account.externalAccountId) {
+      throw new ProviderError("RECONNECT");
+    }
+    await prisma.$transaction(async (tx) => {
+      const plan = planAfterSuccess(new Date(), intervalMinutes);
+      await finishLease(tx, accountId, leaseId, plan);
+      await saveProfile(tx, accountId, profile, trigger, startedAt);
+    });
+  } catch (error) {
+    if (error instanceof LeaseLostError) return "SKIPPED";
+    const kind = errorKind(error);
+    const now = new Date();
+    // A failed manual try leaves the schedule alone, except after a limit.
+    const plan =
+      isScheduled || kind === "RATE_LIMITED"
+        ? planAfterFailure(
+            kind,
+            account.connection.failedAttempts,
+            now,
+            intervalMinutes
+          )
+        : {};
+    try {
+      await prisma.$transaction(async (tx) => {
+        await finishLease(tx, accountId, leaseId, plan);
+        await tx.syncLog.create({
+          data: {
+            socialAccountId: accountId,
+            status: "FAILED",
+            trigger,
+            message: kind,
+            startedAt,
+            finishedAt: now,
+          },
+        });
+        if (kind === "RECONNECT") {
+          await tx.socialAccount.update({
+            where: { id: accountId },
+            data: { connectionStatus: "ERROR" },
+          });
+        }
+      });
+    } catch (saveError) {
+      if (saveError instanceof LeaseLostError) return "SKIPPED";
+      throw saveError;
+    }
+    return kind;
+  }
+  await refreshAutomaticGoals();
+  return null;
+}
+
+/** Used by the worker. Skips accounts that are no longer due. */
+export function runScheduledSync(accountId: string) {
+  return runSync(accountId, "SCHEDULED");
+}
+
+/** "Sync now": works with automatic sync off, but not too often. */
 export async function syncAccount(
   raw: unknown
 ): Promise<ActionResult<{ id: string }>> {
-  const startedAt = new Date();
-  let id: string;
   try {
-    ({ id } = connectionInputSchema.parse(raw));
-    const account = await prisma.socialAccount.findUnique({
-      where: { id },
-      include: { platform: true, connection: true },
+    const { id } = connectionInputSchema.parse(raw);
+    const connection = await prisma.platformConnection.findUnique({
+      where: { socialAccountId: id },
+      select: {
+        socialAccount: {
+          select: { syncLogs: { orderBy: { startedAt: "desc" }, take: 1 } },
+        },
+      },
     });
-    if (!account?.connection || !isConnectable(account.platform.slug)) {
-      throw new AppError("NOT_FOUND", "NOT_CONNECTED", 404);
-    }
-    if (
-      account.lastSyncedAt &&
-      startedAt.getTime() - account.lastSyncedAt.getTime() < SYNC_COOLDOWN_MS
-    ) {
+    if (!connection) throw new AppError("NOT_FOUND", "NOT_CONNECTED", 404);
+
+    const [last] = connection.socialAccount.syncLogs;
+    const elapsed = last ? Date.now() - last.startedAt.getTime() : Infinity;
+    if (elapsed < SYNC_COOLDOWN_MS) {
       throw new AppError("CONFLICT", "TOO_SOON", 409);
     }
-
-    try {
-      const config = getProviderConfig(account.platform.slug);
-      if (!config) throw new ProviderError("SETUP");
-      const provider = PROVIDERS[account.platform.slug];
-      let tokens = readTokens(account.connection);
-      const renewed = await provider.renew(config, tokens);
-      if (renewed) {
-        // Saved at once, so a failed fetch never loses a renewed token.
-        await saveTokens(prisma, id, renewed);
-        tokens = renewed;
-      }
-      const profile = await provider.fetchProfile(tokens.accessToken);
-      if (profile.externalId !== account.externalAccountId) {
-        throw new ProviderError("RECONNECT");
-      }
-      await prisma.$transaction((tx) => saveProfile(tx, id, profile, startedAt));
-    } catch (error) {
-      const kind = errorKind(error);
-      await prisma.$transaction([
-        prisma.syncLog.create({
-          data: {
-            socialAccountId: id,
-            status: "FAILED",
-            message: kind,
-            startedAt,
-            finishedAt: new Date(),
-          },
-        }),
-        ...(kind === "RECONNECT"
-          ? [
-              prisma.socialAccount.update({
-                where: { id },
-                data: { connectionStatus: "ERROR" },
-              }),
-            ]
-          : []),
-      ]);
-      return { ok: false, error: { code: "INTERNAL_ERROR", message: kind } };
+    if (
+      last?.message === "RATE_LIMITED" &&
+      elapsed < RATE_LIMIT_PAUSE_MINUTES * 60_000
+    ) {
+      throw new AppError("CONFLICT", "RATE_LIMITED", 409);
     }
+
+    const failure = await runSync(id, "MANUAL");
+    if (failure) {
+      return {
+        ok: false,
+        error: {
+          code: "CONFLICT",
+          message: failure === "SKIPPED" ? "ALREADY_RUNNING" : failure,
+        },
+      };
+    }
+    return { ok: true, data: { id } };
   } catch (error) {
     return toActionError(error);
   }
-  await refreshAutomaticGoals();
-  return { ok: true, data: { id } };
 }
 
 /** Delete the tokens and go back to manual entry. Saved history is kept. */

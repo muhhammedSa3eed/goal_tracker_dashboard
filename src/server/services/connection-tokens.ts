@@ -4,17 +4,15 @@ import { isConnectable } from "@/lib/platform-metrics";
 import { PROVIDERS } from "@/server/integrations";
 import { ProviderError, type TokenSet } from "@/server/integrations/provider";
 import { open, seal } from "@/server/security/secret-box";
+import { updateWithLease } from "@/server/services/sync-lease";
+import type { SyncPlan } from "@/lib/sync-schedule";
 
 /** The only place that reads or writes stored platform tokens. */
 
 const context = (accountId: string, field: string) => `${accountId}:${field}`;
 
-export async function saveTokens(
-  db: Prisma.TransactionClient,
-  accountId: string,
-  tokens: TokenSet
-) {
-  const data = {
+function sealTokens(accountId: string, tokens: TokenSet) {
+  return {
     accessToken: seal(tokens.accessToken, context(accountId, "access")),
     refreshToken: tokens.refreshToken
       ? seal(tokens.refreshToken, context(accountId, "refresh"))
@@ -22,11 +20,40 @@ export async function saveTokens(
     accessTokenIssuedAt: tokens.issuedAt,
     accessTokenExpiresAt: tokens.expiresAt,
   };
+}
+
+/** Store a new sign-in. It replaces any earlier one and ends its running sync. */
+export async function saveNewConnection(
+  db: Prisma.TransactionClient,
+  accountId: string,
+  tokens: TokenSet,
+  plan: SyncPlan
+) {
+  const data = {
+    ...sealTokens(accountId, tokens),
+    ...plan,
+    syncLeaseId: null,
+    syncLeaseUntil: null,
+  };
   await db.platformConnection.upsert({
     where: { socialAccountId: accountId },
     create: { socialAccountId: accountId, ...data },
     update: data,
   });
+}
+
+/** Store tokens renewed during a sync, if that sync still holds the account. */
+export function saveRenewedTokens(
+  accountId: string,
+  leaseId: string,
+  tokens: TokenSet
+) {
+  return updateWithLease(
+    prisma,
+    accountId,
+    leaseId,
+    sealTokens(accountId, tokens)
+  );
 }
 
 export function readTokens(connection: PlatformConnection): TokenSet {

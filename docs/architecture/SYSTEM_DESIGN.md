@@ -34,7 +34,7 @@
                      └─────────▲───────────┘
                                │ SQL
 ┌──────────────────────────────┴────────────────────────────────────────────┐
-│ Node.js worker (worker/)  — planned, Phase 10                             │
+│ Node.js worker (worker/)  — npm run worker                                │
 │ Scheduler → due accounts (nextSyncAt) → platform sync → snapshots/logs    │
 └──────────────────────────────┬────────────────────────────────────────────┘
                                │ HTTPS (official APIs only)
@@ -140,8 +140,8 @@
    goal list, so changing a filter needs no DB round-trip.
 3. **Sync:** "Sync now" and connecting an account call the official API through
    `src/server/services/connections.ts` and append `MetricSnapshot` + `SyncLog`
-   rows (Phase 09). Planned for Phase 10: a worker scheduler that reads
-   `AppSettings` and runs the same service for due accounts.
+   rows (Phase 09). The worker reads `AppSettings` and runs the same service
+   for due accounts (Phase 10), one sync at a time per account.
 4. **History:** synced snapshots are append-only (only hand-entered ones can be
    deleted, by the owner); a newer measurement never overwrites
    older ones, and a failed sync never deletes the last successful data.
@@ -162,7 +162,7 @@
 
 - All `DateTime` columns are `TIMESTAMPTZ(3)` UTC instants. Every Prisma
   connection must set the session timezone to UTC (`src/server/db/prisma.ts`),
-  because `@prisma/adapter-pg` drops the offset; the future worker must too.
+  because `@prisma/adapter-pg` drops the offset; the worker shares that client.
 - `src/lib/dates.ts` provides `toUtcDate`, `formatInTimezone` (default
   `Africa/Cairo`), `isValidDateRange`, `parseCalendarDate`, and
   `formatCalendarDate`.
@@ -181,8 +181,9 @@
 Migrations: `prisma/migrations/20261230080657_init` (enums, tables, indexes,
 foreign keys), `20261230100000_utc_timestamps` (all `DateTime` columns →
 `TIMESTAMPTZ(3)`), `20261231120000_goal_tracking` (achievement duration and
-uniqueness), `20261231180000_goal_history` (goal value history), and
-`20261231210000_platform_connections` (encrypted tokens, automatic goals).
+uniqueness), `20261231180000_goal_history` (goal value history),
+`20261231210000_platform_connections` (encrypted tokens, automatic goals), and
+`20270101090000_sync_engine` (sync schedule, lease, worker status).
 
 | Entity | Key fields & constraints |
 | --- | --- |
@@ -193,8 +194,9 @@ uniqueness), `20261231180000_goal_history` (goal value history), and
 | `GoalProgressEntry` | `goalId` FK (`Cascade`), `value`, `targetValue`, `recordedAt`; index `[goalId, recordedAt]` |
 | `MetricSnapshot` | `socialAccountId` FK (`Cascade`), `recordedAt`, nullable `followers`, `views`, `postsCount`, `engagementRate`, `rawPayload`; index `[socialAccountId, recordedAt]` |
 | `Achievement` | nullable `platformId`/`goalId` (`SetNull`), unique `goalId`, `title`, `description?`, `unlockedAt`, `durationDays?` |
-| `PlatformConnection` | unique `socialAccountId` FK (`Cascade`), encrypted `accessToken` and `refreshToken?`, issue and expiry times |
-| `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `message?`, `startedAt`, `finishedAt?` |
+| `PlatformConnection` | unique `socialAccountId` FK (`Cascade`), encrypted `accessToken` and `refreshToken?`, issue and expiry times, `nextSyncAt`, `failedAttempts`, sync lease |
+| `WorkerStatus` | singleton `id = "default"`, `lastSeenAt` |
+| `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `trigger`, `message?`, `startedAt`, `finishedAt?` |
 | `AppSettings` | singleton `id = "default"`, `timezone`, `autoSyncEnabled`, `syncIntervalMinutes` |
 
 Phase 04 duplicate rules: one account per `(platform, normalized handle)` and

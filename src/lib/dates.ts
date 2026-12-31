@@ -29,6 +29,22 @@ export function formatInTimezone(
   }).format(d);
 }
 
+/** Date and time of an instant in the configured timezone. */
+export function formatDateTime(
+  date: Date,
+  locale: string,
+  timeZone: string
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
 /**
  * Check that startDate is strictly before or equal to deadline.
  */

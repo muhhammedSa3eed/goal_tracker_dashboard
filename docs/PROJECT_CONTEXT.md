@@ -36,15 +36,15 @@ as a historical record so charts can be built from saved snapshots.
 | Better Auth | 1.7.32 | Login-only (sign-up disabled), SQLite auth store at `data/auth.db` |
 | PostgreSQL + Prisma | Prisma 7.10.1 | `@prisma/adapter-pg` + `pg`; migrations in `prisma/migrations/` |
 | Zod | 4.6.7 | Server-side input validation in `src/server/validators/` |
+| tsx | see `package.json` | Runs the TypeScript worker (`npm run worker`, Phase 10) |
 | Recharts | 3.11.x | Charts on the Analytics page (Phase 08) |
 | ESLint | 10.x | Flat config, `eslint-config-next` core-web-vitals + typescript |
-| Node.js | ≥ 20.9 | Required by Next.js 16 (developed on Node 24) |
+| Node.js | ≥ 22.9 | Required by the worker script (developed on Node 24) |
 
 ### Planned (not installed yet)
 
 | Technology | Purpose | Phase |
 | --- | --- | --- |
-| Node.js worker | Scheduled sync jobs | 10 |
 
 > Versions may be adjusted when a phase starts if there is a concrete technical
 > reason. Do not add libraries just because they are popular.
@@ -55,7 +55,7 @@ as a historical record so charts can be built from saved snapshots.
 | --- | --- | --- |
 | A1 | **Next.js is the UI and the primary backend.** Server Components, Server Actions, and Route Handlers live in `src/app`. | Single deployable app, fewer moving parts, type-safe end-to-end. |
 | A2 | **No separate Express server.** | No requirement justifies a second HTTP server. |
-| A3 | **A standalone Node.js worker (`worker/`) handles background jobs** when automation is implemented (Phase 10). | Scheduled sync must not depend on an incoming HTTP request; it shares the database with Next.js. |
+| A3 | **A standalone Node.js worker (`worker/`) handles background jobs** (`npm run worker`, Phase 10). | Scheduled sync must not depend on an incoming HTTP request; it shares the database with Next.js. |
 | A4 | **Business logic and data access are separated from UI** in `src/server/` (services, db, validators). | Testable and reusable by both Next.js and the future worker. |
 | A5 | **shadcn/ui components are generated into `src/components/ui/` and owned by this repo.** | Full control over styling, no opaque UI dependency. |
 | A6 | **Environment variables live in `.env.local`** (git-ignored); `.env.example` documents every key. | No secrets in Git. |
@@ -72,6 +72,7 @@ as a historical record so charts can be built from saved snapshots.
 | A17 | **Charts read saved history only**: the last entry per day, change measured per account, and goal values recorded in `GoalProgressEntry` from Phase 08 on. | Corrections and new accounts never look like growth, and no history is invented. |
 | A18 | **YouTube and Instagram connect through OAuth; TikTok stays manual.** Tokens are encrypted in `PlatformConnection`, and providers sit behind one interface in `src/server/integrations/`. | Official APIs only, least permissions; TikTok refuses personal-use apps. |
 | A19 | **Followers goals can follow saved counts, chosen per goal**, until completed or paused. | Automatic progress without small dips reopening finished goals. |
+| A20 | **One shared sync interval (D8), 6 hours by default, on while the worker runs.** Each sync holds a short lease on its account. | Simple to control; no overlapping or stale results. |
 
 ## Phase Status
 
@@ -86,7 +87,7 @@ as a historical record so charts can be built from saved snapshots.
 | 07 | Dashboard Overview | Implemented — awaiting review |
 | 08 | Analytics & Charts | Implemented — awaiting review |
 | 09 | Social Media API Integration | Implemented — live accounts not verified, awaiting review |
-| 10 | Automation & Sync Engine | Not started |
+| 10 | Automation & Sync Engine | Implemented — live accounts not verified, awaiting review |
 | 11 | Settings & Preferences | Not started |
 | 12 | Testing & Finalization | Not started |
 
@@ -109,7 +110,6 @@ the related phase starts or earlier if the user decides.
 | D3 | Scope limited to Goals + Analytics, or content management too? | Phase 04/05 |
 | D4 | Local only or online deployment? | Phase 03 (DB hosting) / Phase 12 |
 | D7 | How long are metric snapshots retained? | Phase 11 (retention setting) |
-| D8 | Is sync interval global or per account/platform? | Phase 10/11 |
 
 ## Decisions Resolved in Phase 05
 
@@ -134,7 +134,7 @@ These are placeholders for engineering only, not product decisions:
 - Login-only Better Auth flow: public sign-up disabled, owner account created
   via `npm run auth:create-user`, `src/proxy.ts` redirects unauthenticated page
   requests to `/{locale}/login`.
-- PostgreSQL + Prisma baseline (Phase 03): 10 entities, 5 migrations,
+- PostgreSQL + Prisma baseline (Phase 03): 11 entities, 6 migrations,
   `@prisma/adapter-pg` singleton, Zod validators, `ActionResult` error mapping,
   and UTC `TIMESTAMPTZ(3)` timestamps.
 - Platforms Management (Phase 04): `/ar/platforms` and `/en/platforms` plus
@@ -154,6 +154,8 @@ These are placeholders for engineering only, not product decisions:
   audience, total views, and goal progress with period and platform filters.
 - API Integration (Phase 09): connect, sync, and disconnect YouTube and Instagram
   accounts; needs the owner's keys (`docs/PLATFORM_SETUP.md`).
+- Sync Engine (Phase 10): `npm run worker` syncs connected accounts when due, with
+  retries, rate-limit pauses, and a history per account.
 - Settings still shows an honest "not built yet" placeholder naming its phase. No mock data is shown.
 - `AGENTS.md` is generated by Next.js 16.5 and reminds agents to read
   `node_modules/next/dist/docs/` before writing Next.js code.
@@ -173,4 +175,5 @@ These are placeholders for engineering only, not product decisions:
 - `docs/phases/PHASE_08.md` — Phase 08 chart decisions, history rules, and verification.
 - `docs/PLATFORM_SETUP.md` — how the owner sets up YouTube and Instagram access.
 - `docs/phases/PHASE_09.md` — Phase 09 API decisions, metrics, and verification.
+- `docs/phases/PHASE_10.md` — Phase 10 schedule, retry, and overlap rules, and verification.
 - `Content_Hub_Development_Roadmap (1).md` — original roadmap (source of truth).

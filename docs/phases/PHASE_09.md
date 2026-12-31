@@ -88,5 +88,5 @@ leaves only its sandbox.
 
 ## Left for Phase 10
 
-- Scheduled syncing, retries, `nextSyncAt`, and preventing overlapping syncs. Until
-  then an Instagram connection expires if nobody syncs it for 60 days.
+- Done in Phase 10: scheduled syncing, retries, `nextSyncAt`, and preventing
+  overlapping syncs.
