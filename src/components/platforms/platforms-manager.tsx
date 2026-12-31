@@ -16,6 +16,7 @@ import {
   PlayIcon,
   PlusIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { FollowersDialog } from "@/components/platforms/followers-dialog";
 import {
   createSocialAccountAction,
   deleteSocialAccountAction,
@@ -50,6 +52,9 @@ export type SerializedAccount = {
   connectionStatus: string;
   isActive: boolean;
   lastSyncedLabel: string | null;
+  followers: number | null;
+  /** Latest count and the date it was recorded. */
+  followersLabel: string | null;
 };
 
 export type SerializedPlatform = {
@@ -174,6 +179,11 @@ export function PlatformsManager({
   );
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [isDeleting, startDeleting] = React.useTransition();
+
+  const [followersTarget, setFollowersTarget] = React.useState<{
+    account: SerializedAccount;
+    slug: PlatformSlug;
+  } | null>(null);
 
   const [pendingStatusId, setPendingStatusId] = React.useState<string | null>(null);
   const [statusError, setStatusError] = React.useState<string | null>(null);
@@ -370,6 +380,10 @@ export function PlatformsManager({
                               <span className="truncate">{account.url}</span>
                               <ExternalLinkIcon className="size-3 shrink-0" />
                             </a>
+                            <span className="text-foreground">
+                              {p.audienceNames[platform.slug]}:{" "}
+                              {account.followersLabel ?? p.noFollowers}
+                            </span>
                             <span>
                               {p.lastSync}:{" "}
                               {account.lastSyncedLabel ?? p.neverSynced}
@@ -390,6 +404,20 @@ export function PlatformsManager({
                             }}
                           />
                           <div className="flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={p.updateFollowers}
+                              title={p.updateFollowers}
+                              onClick={() =>
+                                setFollowersTarget({
+                                  account,
+                                  slug: platform.slug,
+                                })
+                              }
+                            >
+                              <UsersIcon />
+                            </Button>
                             <Button
                               variant="ghost"
                               size="icon-sm"
@@ -443,6 +471,16 @@ export function PlatformsManager({
           );
         })}
       </div>
+
+      {followersTarget ? (
+        <FollowersDialog
+          key={followersTarget.account.id}
+          account={followersTarget.account}
+          audienceName={p.audienceNames[followersTarget.slug]}
+          p={p}
+          onClose={() => setFollowersTarget(null)}
+        />
+      ) : null}
 
       <Dialog
         open={form.open}

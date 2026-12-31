@@ -1,18 +1,41 @@
 import { connection } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { GoalsManager, type SerializedGoal } from "@/components/goals/goals-manager";
+import {
+  GoalsManager,
+  type GoalFilters,
+  type SerializedGoal,
+} from "@/components/goals/goals-manager";
 import { getGoals } from "@/server/services/goals";
 import { getAppTimezone } from "@/server/services/settings";
 import {
   calendarDateInTimezone,
   trackGoal,
+  GOAL_TRACKING_STATES,
   type GoalTracking,
 } from "@/lib/goal-tracking";
 import { formatCalendarDate, formatInTimezone } from "@/lib/dates";
+import { createFormatters } from "@/lib/format";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
-import type { GoalCategory, GoalStatus } from "@/server/validators/goal";
-import type { PlatformSlug } from "@/server/validators/social-account";
+import {
+  GOAL_CATEGORIES,
+  type GoalCategory,
+  type GoalStatus,
+} from "@/server/validators/goal";
+import { PLATFORM_SLUGS, type PlatformSlug } from "@/server/validators/social-account";
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+/** Starting filters from the URL; unknown values fall back to "all". */
+function filtersFromParams(params: SearchParams): GoalFilters {
+  const pick = <T extends string>(value: unknown, allowed: readonly T[]) =>
+    allowed.find((option) => option === value) ?? "ALL";
+  return {
+    platform: pick(params.platform, ["GLOBAL", ...PLATFORM_SLUGS]),
+    status: pick(params.status, ["OPEN", ...GOAL_TRACKING_STATES]),
+    category: pick(params.category, GOAL_CATEGORIES),
+  };
+}
 
 /** Day-count labels for a goal; completed goals show their dates instead. */
 function timelineLabels(
@@ -40,8 +63,17 @@ function timelineLabels(
  * Dynamic, request-time data region. `connection()` opts this subtree out of
  * prerendering; the surrounding <Suspense> keeps the page shell instant.
  */
-export async function GoalsContent({ locale }: { locale: Locale }) {
+export async function GoalsContent({
+  locale,
+  searchParams,
+}: {
+  locale: Locale;
+  searchParams: Promise<SearchParams>;
+}) {
   await connection();
+  const params = await searchParams;
+  const filters = filtersFromParams(params);
+  const focusGoalId = typeof params.goal === "string" ? params.goal : null;
   const t = getDictionary(locale);
 
   let goals, timeZone: string;
@@ -55,23 +87,12 @@ export async function GoalsContent({ locale }: { locale: Locale }) {
     );
   }
 
-  const dateLocale = locale === "ar" ? "ar-EG-u-ca-gregory" : "en-GB";
-  const numberFormatter = new Intl.NumberFormat(dateLocale, {
-    maximumFractionDigits: 2,
-  });
-  // `unit` formatting applies each language's plural rules (e.g. Arabic dual).
-  const dayFormatter = new Intl.NumberFormat(dateLocale, {
-    style: "unit",
-    unit: "day",
-    unitDisplay: "long",
-  });
-  const days = (count: number) => dayFormatter.format(count);
+  const { dateLocale, number, percent, days } = createFormatters(locale);
   const today = calendarDateInTimezone(new Date(), timeZone);
 
   const serialized: SerializedGoal[] = goals.map((goal) => {
     const isPercent = goal.category === "ENGAGEMENT";
-    const amount = (value: number) =>
-      `${numberFormatter.format(value)}${isPercent ? "%" : ""}`;
+    const amount = isPercent ? percent : number;
     const tracking = trackGoal(goal, today, timeZone);
     const { achievement } = goal;
     return {
@@ -90,7 +111,7 @@ export async function GoalsContent({ locale }: { locale: Locale }) {
       status: goal.status as GoalStatus,
       state: tracking.state,
       progress: tracking.progress,
-      progressLabel: `${numberFormatter.format(tracking.progress)}%`,
+      progressLabel: percent(tracking.progress),
       timelineLabels: timelineLabels(tracking, t.goals, days),
       milestones: goal.milestones.map((milestone) => ({
         id: milestone.id,
@@ -120,5 +141,12 @@ export async function GoalsContent({ locale }: { locale: Locale }) {
     };
   });
 
-  return <GoalsManager locale={locale} goals={serialized} />;
+  return (
+    <GoalsManager
+      locale={locale}
+      goals={serialized}
+      initialFilters={filters}
+      focusGoalId={focusGoalId}
+    />
+  );
 }

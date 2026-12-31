@@ -65,3 +65,14 @@ export const socialAccountActiveSchema = z.object({
 export type SocialAccountInput = z.infer<typeof socialAccountInputSchema>;
 export type SocialAccountUpdate = z.infer<typeof socialAccountUpdateSchema>;
 export type SocialAccountActive = z.infer<typeof socialAccountActiveSchema>;
+
+/** Largest value of the PostgreSQL `integer` column. */
+const MAX_FOLLOWERS = 2_147_483_647;
+
+export const followersInputSchema = z.object({
+  accountId: z.string().min(1).max(128),
+  followers: z.preprocess((value) => {
+    if (typeof value !== "string") return value;
+    return value.trim() === "" ? undefined : Number(value);
+  }, z.number().int().min(0).max(MAX_FOLLOWERS)),
+});

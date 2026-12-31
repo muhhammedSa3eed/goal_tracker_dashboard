@@ -42,6 +42,7 @@ import {
   GOAL_TRACKING_STATES,
   type GoalTrackingState,
 } from "@/lib/goal-tracking";
+import { isOpenState } from "@/lib/overview";
 import {
   GOAL_CATEGORIES,
   GOAL_SELECTABLE_STATUSES,
@@ -97,9 +98,10 @@ type FormValues = {
 };
 type FormState = { open: boolean; goal: SerializedGoal | null };
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
-type Filters = {
+export type GoalFilters = {
   platform: "ALL" | "GLOBAL" | PlatformSlug;
-  status: "ALL" | GoalTrackingState;
+  /** OPEN covers in-progress and overdue goals. */
+  status: "ALL" | "OPEN" | GoalTrackingState;
   category: "ALL" | GoalCategory;
 };
 
@@ -114,7 +116,7 @@ const EMPTY_VALUES: FormValues = {
   status: "ACTIVE",
 };
 
-const DEFAULT_FILTERS: Filters = {
+const DEFAULT_FILTERS: GoalFilters = {
   platform: "ALL",
   status: "ALL",
   category: "ALL",
@@ -171,16 +173,44 @@ function StateBadge({
   return <Badge variant={variant}>{labels[state]}</Badge>;
 }
 
-export function GoalsManager({
-  locale,
-  goals,
-}: {
+type GoalsManagerProps = {
   locale: Locale;
   goals: SerializedGoal[];
-}) {
+  initialFilters: GoalFilters;
+  /** Goal to scroll to and highlight when opened from a link. */
+  focusGoalId: string | null;
+};
+
+/**
+ * Next.js keeps hidden pages and their state. This key makes every link to this
+ * page start from the filters in its URL, while browser back/forward still
+ * restores the filters the user left. `bfcacheId` does not change when only the
+ * query does, so the URL's filters are part of the key.
+ */
+export function GoalsManager(props: GoalsManagerProps) {
+  const { bfcacheId } = useRouter();
+  const key = JSON.stringify([
+    bfcacheId,
+    props.initialFilters,
+    props.focusGoalId,
+  ]);
+  return <GoalsView key={key} {...props} />;
+}
+
+function GoalsView({
+  locale,
+  goals,
+  initialFilters,
+  focusGoalId,
+}: GoalsManagerProps) {
   const t = getDictionary(locale);
   const g = t.goals;
   const router = useRouter();
+  const focusedCard = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    focusedCard.current?.scrollIntoView({ block: "center" });
+  }, []);
 
   const [form, setForm] = React.useState<FormState>({ open: false, goal: null });
   const [values, setValues] = React.useState<FormValues>(EMPTY_VALUES);
@@ -201,7 +231,7 @@ export function GoalsManager({
   // Looked up by id so an open dialog follows refreshed data.
   const trackedGoal = goals.find((goal) => goal.id === trackingDialog?.goalId);
 
-  const [filters, setFilters] = React.useState<Filters>(DEFAULT_FILTERS);
+  const [filters, setFilters] = React.useState<GoalFilters>(initialFilters);
   const hasFilters =
     filters.platform !== "ALL" ||
     filters.status !== "ALL" ||
@@ -216,7 +246,11 @@ export function GoalsManager({
     ) {
       return false;
     }
-    if (filters.status !== "ALL" && goal.state !== filters.status) return false;
+    if (filters.status === "OPEN") {
+      if (!isOpenState(goal.state)) return false;
+    } else if (filters.status !== "ALL" && goal.state !== filters.status) {
+      return false;
+    }
     if (filters.category !== "ALL" && goal.category !== filters.category) {
       return false;
     }
@@ -346,7 +380,7 @@ export function GoalsManager({
                 onChange={(event) =>
                   setFilters((current) => ({
                     ...current,
-                    platform: event.target.value as Filters["platform"],
+                    platform: event.target.value as GoalFilters["platform"],
                   }))
                 }
               >
@@ -375,12 +409,15 @@ export function GoalsManager({
                 onChange={(event) =>
                   setFilters((current) => ({
                     ...current,
-                    status: event.target.value as Filters["status"],
+                    status: event.target.value as GoalFilters["status"],
                   }))
                 }
               >
                 <option className={OPTION_CLASS} value="ALL">
                   {g.allStatuses}
+                </option>
+                <option className={OPTION_CLASS} value="OPEN">
+                  {g.openStates}
                 </option>
                 {GOAL_TRACKING_STATES.map((state) => (
                   <option className={OPTION_CLASS} key={state} value={state}>
@@ -401,7 +438,7 @@ export function GoalsManager({
                 onChange={(event) =>
                   setFilters((current) => ({
                     ...current,
-                    category: event.target.value as Filters["category"],
+                    category: event.target.value as GoalFilters["category"],
                   }))
                 }
               >
@@ -435,7 +472,13 @@ export function GoalsManager({
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {visibleGoals.map((goal) => (
-            <Card key={goal.id}>
+            <Card
+              key={goal.id}
+              ref={goal.id === focusGoalId ? focusedCard : undefined}
+              className={
+                goal.id === focusGoalId ? "ring-2 ring-primary" : undefined
+              }
+            >
               <CardContent className="flex flex-1 flex-col gap-3.5 pt-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
