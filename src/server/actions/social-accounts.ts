@@ -1,79 +1,47 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateDashboard } from "@/server/actions/revalidate";
 import { requireSession } from "@/server/actions/session";
-import {
-  createSocialAccount,
-  updateSocialAccount,
-  deleteSocialAccount,
-  setSocialAccountActive,
-  recordCounts,
-  deleteManualEntry,
-} from "@/server/services/platforms";
-import { PLATFORM_SLUGS } from "@/server/validators/social-account";
+import { refreshAutomaticGoals } from "@/server/services/goal-automation";
+import * as platforms from "@/server/services/platforms";
 import type { ActionResult } from "@/lib/errors";
 
-function revalidatePlatforms() {
-  for (const locale of ["ar", "en"] as const) {
-    revalidatePath(`/${locale}`);
-    revalidatePath(`/${locale}/analytics`);
-    revalidatePath(`/${locale}/platforms`);
-    for (const slug of PLATFORM_SLUGS) {
-      revalidatePath(`/${locale}/platforms/${slug}`);
-    }
+type IdResult = ActionResult<{ id: string }>;
+
+async function run(
+  mutate: (input: unknown) => Promise<IdResult>,
+  input: unknown
+): Promise<IdResult> {
+  await requireSession();
+  const result = await mutate(input);
+  if (result.ok) {
+    // Any of these can change the follower totals that goals follow.
+    await refreshAutomaticGoals();
+    revalidateDashboard();
   }
-}
-
-export async function createSocialAccountAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await createSocialAccount(input);
-  if (result.ok) revalidatePlatforms();
   return result;
 }
 
-export async function updateSocialAccountAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await updateSocialAccount(input);
-  if (result.ok) revalidatePlatforms();
-  return result;
+export async function createSocialAccountAction(input: unknown) {
+  return run(platforms.createSocialAccount, input);
 }
 
-export async function deleteSocialAccountAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await deleteSocialAccount(input);
-  if (result.ok) revalidatePlatforms();
-  return result;
+export async function updateSocialAccountAction(input: unknown) {
+  return run(platforms.updateSocialAccount, input);
 }
 
-export async function deleteManualEntryAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await deleteManualEntry(input);
-  if (result.ok) revalidatePlatforms();
-  return result;
+export async function deleteSocialAccountAction(input: unknown) {
+  return run(platforms.deleteSocialAccount, input);
 }
 
-export async function recordCountsAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await recordCounts(input);
-  if (result.ok) revalidatePlatforms();
-  return result;
+export async function deleteManualEntryAction(input: unknown) {
+  return run(platforms.deleteManualEntry, input);
 }
 
-export async function setSocialAccountActiveAction(
-  input: unknown
-): Promise<ActionResult<{ id: string }>> {
-  await requireSession();
-  const result = await setSocialAccountActive(input);
-  if (result.ok) revalidatePlatforms();
-  return result;
+export async function recordCountsAction(input: unknown) {
+  return run(platforms.recordCounts, input);
+}
+
+export async function setSocialAccountActiveAction(input: unknown) {
+  return run(platforms.setSocialAccountActive, input);
 }

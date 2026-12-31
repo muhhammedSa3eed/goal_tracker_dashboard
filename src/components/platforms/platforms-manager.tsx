@@ -32,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ConnectionControls } from "@/components/platforms/connection-controls";
 import { CountsDialog } from "@/components/platforms/counts-dialog";
 import {
   createSocialAccountAction,
@@ -42,6 +43,7 @@ import {
 import type { ActionResult } from "@/lib/errors";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
+import { SYNCED_COUNTS } from "@/lib/platform-metrics";
 import { PLATFORM_SLUGS, type PlatformSlug } from "@/server/validators/social-account";
 
 export type SerializedAccount = {
@@ -51,6 +53,8 @@ export type SerializedAccount = {
   url: string;
   connectionStatus: string;
   isActive: boolean;
+  /** Category of the last sync failure, or null. */
+  lastSyncError: string | null;
   lastSyncedLabel: string | null;
   followers: number | null;
   /** Latest count and the date it was recorded. */
@@ -68,6 +72,8 @@ export type SerializedPlatform = {
   id: string;
   slug: PlatformSlug;
   name: string;
+  /** API connection: available, waiting for setup, or not offered. */
+  connection: "ready" | "setup" | "manual";
   accounts: SerializedAccount[];
 };
 
@@ -286,7 +292,7 @@ export function PlatformsManager({
     <div className="flex flex-col gap-5">
       <Alert>
         <InfoIcon />
-        <AlertTitle className="text-sm font-medium">{p.statusManual}</AlertTitle>
+        <AlertTitle className="text-sm font-medium">{p.helperTitle}</AlertTitle>
         <AlertDescription className="text-xs text-muted-foreground">
           {p.helperNote}
         </AlertDescription>
@@ -404,6 +410,21 @@ export function PlatformsManager({
                               {account.lastSyncedLabel ?? p.neverSynced}
                             </span>
                           </div>
+                          {platform.connection === "manual" ? (
+                            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                              {t.connections.manualOnly}
+                            </p>
+                          ) : (
+                            <div className="mt-2">
+                              <ConnectionControls
+                                account={account}
+                                isReady={platform.connection === "ready"}
+                                locale={locale}
+                                c={t.connections}
+                                cancelLabel={p.cancel}
+                              />
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -487,6 +508,11 @@ export function PlatformsManager({
           key={countsTarget.account.id}
           account={countsTarget.account}
           audienceName={p.audienceNames[countsTarget.slug]}
+          syncedCounts={
+            countsTarget.account.connectionStatus === "CONNECTED"
+              ? SYNCED_COUNTS[countsTarget.slug]
+              : []
+          }
           p={p}
           onClose={() => setCountsTargetId(null)}
         />

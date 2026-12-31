@@ -6,6 +6,7 @@ import {
   type SerializedGoal,
 } from "@/components/goals/goals-manager";
 import { getGoals } from "@/server/services/goals";
+import { getAudienceTotals } from "@/server/services/platforms";
 import { getAppTimezone } from "@/server/services/settings";
 import {
   calendarDateInTimezone,
@@ -76,9 +77,13 @@ export async function GoalsContent({
   const focusGoalId = typeof params.goal === "string" ? params.goal : null;
   const t = getDictionary(locale);
 
-  let goals, timeZone: string;
+  let goals, totals, timeZone: string;
   try {
-    [goals, timeZone] = await Promise.all([getGoals(), getAppTimezone()]);
+    [goals, totals, timeZone] = await Promise.all([
+      getGoals(),
+      getAudienceTotals(),
+      getAppTimezone(),
+    ]);
   } catch {
     return (
       <Alert variant="destructive" role="alert">
@@ -108,6 +113,7 @@ export async function GoalsContent({
       currentDisplay: amount(goal.currentValue),
       startDateLabel: formatCalendarDate(goal.startDate, dateLocale),
       deadlineLabel: formatCalendarDate(goal.deadline, dateLocale),
+      autoUpdate: goal.autoUpdate,
       status: goal.status as GoalStatus,
       state: tracking.state,
       progress: tracking.progress,
@@ -147,6 +153,12 @@ export async function GoalsContent({
       goals={serialized}
       initialFilters={filters}
       focusGoalId={focusGoalId}
+      audienceTotals={Object.fromEntries(
+        [...totals].map(([slug, total]) => [
+          slug ?? "ALL",
+          total === null ? null : number(total),
+        ])
+      )}
     />
   );
 }

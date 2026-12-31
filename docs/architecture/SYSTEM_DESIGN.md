@@ -70,6 +70,8 @@
 | `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
 | `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`), `validations/common.ts` |
 | `src/server/actions/` | Session-checked Server Actions (`session.ts` guard; `social-accounts.ts`, `goals.ts`) |
+| `src/server/integrations/` | YouTube and Instagram API clients behind one provider interface (Phase 09) |
+| `src/server/security/` | Encryption of stored tokens and of the sign-in cookie (Phase 09) |
 | `src/server/db/` | Prisma 7 client singleton (`PrismaPg` adapter) and data access (Phase 03) |
 | `src/server/services/` | Business rules, independent of UI and HTTP (Phase 03–05) |
 | `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03–05) |
@@ -136,13 +138,14 @@
    `router.refresh()`.
    Goal filters (platform / status / category) run client-side over the loaded
    goal list, so changing a filter needs no DB round-trip.
-3. **Sync (planned, Phases 09–10):** worker scheduler reads `AppSettings`,
-   selects due accounts, calls official platform APIs, and appends
-   `MetricSnapshot` + `SyncLog` rows.
+3. **Sync:** "Sync now" and connecting an account call the official API through
+   `src/server/services/connections.ts` and append `MetricSnapshot` + `SyncLog`
+   rows (Phase 09). Planned for Phase 10: a worker scheduler that reads
+   `AppSettings` and runs the same service for due accounts.
 4. **History:** synced snapshots are append-only (only hand-entered ones can be
    deleted, by the owner); a newer measurement never overwrites
    older ones, and a failed sync never deletes the last successful data.
-5. **Rendering (planned, Phases 07–08):** pages read aggregated data through
+5. **Rendering (Phases 07–08):** pages read aggregated data through
    services; charts and goal progress derive from stored snapshots and goals.
 
 ## 4. Error Handling & Validation Principles
@@ -178,7 +181,8 @@
 Migrations: `prisma/migrations/20261230080657_init` (enums, tables, indexes,
 foreign keys), `20261230100000_utc_timestamps` (all `DateTime` columns →
 `TIMESTAMPTZ(3)`), `20261231120000_goal_tracking` (achievement duration and
-uniqueness), and `20261231180000_goal_history` (goal value history).
+uniqueness), `20261231180000_goal_history` (goal value history), and
+`20261231210000_platform_connections` (encrypted tokens, automatic goals).
 
 | Entity | Key fields & constraints |
 | --- | --- |
@@ -189,6 +193,7 @@ uniqueness), and `20261231180000_goal_history` (goal value history).
 | `GoalProgressEntry` | `goalId` FK (`Cascade`), `value`, `targetValue`, `recordedAt`; index `[goalId, recordedAt]` |
 | `MetricSnapshot` | `socialAccountId` FK (`Cascade`), `recordedAt`, nullable `followers`, `views`, `postsCount`, `engagementRate`, `rawPayload`; index `[socialAccountId, recordedAt]` |
 | `Achievement` | nullable `platformId`/`goalId` (`SetNull`), unique `goalId`, `title`, `description?`, `unlockedAt`, `durationDays?` |
+| `PlatformConnection` | unique `socialAccountId` FK (`Cascade`), encrypted `accessToken` and `refreshToken?`, issue and expiry times |
 | `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `message?`, `startedAt`, `finishedAt?` |
 | `AppSettings` | singleton `id = "default"`, `timezone`, `autoSyncEnabled`, `syncIntervalMinutes` |
 

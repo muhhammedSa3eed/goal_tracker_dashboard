@@ -64,12 +64,14 @@ as a historical record so charts can be built from saved snapshots.
 | A9 | **Theme via CSS `light-dark()` tokens + an in-repo `ThemeProvider`** (Light / Dark / System stored in `localStorage` under `theme`). `next-themes` and any inline theme script were removed because the root-layout `<script>` triggers a React 19 dev error when the layout re-renders on client navigation. | One token declaration for both themes, no scripts in the React tree, clean dev console; first paint follows the OS (a saved choice that differs from the OS may show one frame of the OS theme on hard load). |
 | A10 | **Authenticated UI mutations use session-checked Server Actions** in `src/server/actions/`, delegating to `src/server/services/` + Zod validators + Prisma. | One Next.js backend; `src/proxy.ts` guards pages, actions guard themselves over POST; services stay reusable by the future worker. |
 | A11 | **Every `DateTime` column is `TIMESTAMPTZ(3)` (UTC instants).** Local calendar interpretation uses `AppSettings.timezone` (`Africa/Cairo` default) via `src/lib/dates.ts`. | Removes DB/session timezone ambiguity across app and worker. |
-| A12 | **Platform accounts created in the UI are `MANUAL` records**, never marked API-connected, with `lastSyncedAt = null`. | No fake connection or sync status before OAuth/API integration (Phase 09). |
-| A13 | **Goals are global or platform-specific (D5), with manually entered `currentValue` (D2)** until snapshots exist in Phase 09. | Matches the existing nullable `Goal.platformId` and avoids fabricating progress before real metric data exists. |
+| A12 | **Platform accounts created in the UI are `MANUAL` records**, never marked API-connected, with `lastSyncedAt = null`. | No fake connection or sync status. Since Phase 09, only a completed sign-in marks an account `CONNECTED`. |
+| A13 | **Goals are global or platform-specific (D5), with manually entered `currentValue` (D2)**; since Phase 09, Followers goals can follow saved counts instead (A19). | Matches the existing nullable `Goal.platformId` and avoids fabricating progress before real metric data exists. |
 | A14 | **Calendar dates are stored as UTC midnight instants** and formatted in UTC (`parseCalendarDate` / `formatCalendarDate` in `src/lib/dates.ts`). | Entered goal dates never shift across app/server timezones. |
 | A15 | **Goal state is derived on read; completion is written.** Overdue / not started / progress come from pure rules in `src/lib/goal-tracking.ts`; reaching the target stores `COMPLETED` and one permanent `Achievement` per goal. | Time-based states never go stale, and history survives edits and deletion. |
-| A16 | **Follower counts are entered by hand until Phase 09**, as dated `MetricSnapshot` rows marked `source: "manual"`; since Phase 08 this includes total views, and wrong manual entries can be deleted. | The overview and Phase 08 charts get real, dated history without pretending a sync happened. |
+| A16 | **Counts can be entered by hand for accounts that are not connected**, as dated `MetricSnapshot` rows marked `source: "manual"`; since Phase 08 this includes total views, and wrong manual entries can be deleted. | The overview and Phase 08 charts get real, dated history without pretending a sync happened. |
 | A17 | **Charts read saved history only**: the last entry per day, change measured per account, and goal values recorded in `GoalProgressEntry` from Phase 08 on. | Corrections and new accounts never look like growth, and no history is invented. |
+| A18 | **YouTube and Instagram connect through OAuth; TikTok stays manual.** Tokens are encrypted in `PlatformConnection`, and providers sit behind one interface in `src/server/integrations/`. | Official APIs only, least permissions; TikTok refuses personal-use apps. |
+| A19 | **Followers goals can follow saved counts, chosen per goal**, until completed or paused. | Automatic progress without small dips reopening finished goals. |
 
 ## Phase Status
 
@@ -83,7 +85,7 @@ as a historical record so charts can be built from saved snapshots.
 | 06 | Goals Tracking System | Implemented — awaiting review |
 | 07 | Dashboard Overview | Implemented — awaiting review |
 | 08 | Analytics & Charts | Implemented — awaiting review |
-| 09 | Social Media API Integration | Not started |
+| 09 | Social Media API Integration | Implemented — live accounts not verified, awaiting review |
 | 10 | Automation & Sync Engine | Not started |
 | 11 | Settings & Preferences | Not started |
 | 12 | Testing & Finalization | Not started |
@@ -106,7 +108,6 @@ the related phase starts or earlier if the user decides.
 | --- | --- | --- |
 | D3 | Scope limited to Goals + Analytics, or content management too? | Phase 04/05 |
 | D4 | Local only or online deployment? | Phase 03 (DB hosting) / Phase 12 |
-| D6 | Which exact metrics are required per platform? (Followers and total views settled in Phase 08.) | Phase 09 |
 | D7 | How long are metric snapshots retained? | Phase 11 (retention setting) |
 | D8 | Is sync interval global or per account/platform? | Phase 10/11 |
 
@@ -114,15 +115,15 @@ the related phase starts or earlier if the user decides.
 
 | # | Question | Decision |
 | --- | --- | --- |
-| D2 | Manual tracking, automatic tracking, or both? | Manual `currentValue` entry for now (Phase 05); automatic updates from saved snapshots move to Phase 09, when real snapshots exist (revised in Phase 06). |
+| D2 | Manual tracking, automatic tracking, or both? | Manual `currentValue` entry for now (Phase 05); since Phase 09, Followers goals can follow the saved counts, chosen per goal. |
+| D6 | Which exact metrics are required per platform? | Followers, total views where offered, and post counts; see the table in `docs/phases/PHASE_09.md`. |
 | D5 | Is every goal tied to one platform, or can it be global? | Both global and per-platform goals. |
 
 ### Working Defaults Used Until Decided
 
 These are placeholders for engineering only, not product decisions:
 
-- **Manual tracking (D2):** Phase 04 adds manual account records with
-  `MANUAL` connection status; no metric source is assumed yet.
+- None at the moment.
 
 ## Current State
 
@@ -133,7 +134,7 @@ These are placeholders for engineering only, not product decisions:
 - Login-only Better Auth flow: public sign-up disabled, owner account created
   via `npm run auth:create-user`, `src/proxy.ts` redirects unauthenticated page
   requests to `/{locale}/login`.
-- PostgreSQL + Prisma baseline (Phase 03): 9 entities, 4 migrations,
+- PostgreSQL + Prisma baseline (Phase 03): 10 entities, 5 migrations,
   `@prisma/adapter-pg` singleton, Zod validators, `ActionResult` error mapping,
   and UTC `TIMESTAMPTZ(3)` timestamps.
 - Platforms Management (Phase 04): `/ar/platforms` and `/en/platforms` plus
@@ -151,6 +152,8 @@ These are placeholders for engineering only, not product decisions:
   on the Platforms page.
 - Analytics & Charts (Phase 08): `/ar/analytics` and `/en/analytics` chart
   audience, total views, and goal progress with period and platform filters.
+- API Integration (Phase 09): connect, sync, and disconnect YouTube and Instagram
+  accounts; needs the owner's keys (`docs/PLATFORM_SETUP.md`).
 - Settings still shows an honest "not built yet" placeholder naming its phase. No mock data is shown.
 - `AGENTS.md` is generated by Next.js 16.5 and reminds agents to read
   `node_modules/next/dist/docs/` before writing Next.js code.
@@ -168,4 +171,6 @@ These are placeholders for engineering only, not product decisions:
 - `docs/phases/PHASE_06.md` — Phase 06 goals tracking decisions, rules, and verification.
 - `docs/phases/PHASE_07.md` — Phase 07 overview decisions, widget rules, and verification.
 - `docs/phases/PHASE_08.md` — Phase 08 chart decisions, history rules, and verification.
+- `docs/PLATFORM_SETUP.md` — how the owner sets up YouTube and Instagram access.
+- `docs/phases/PHASE_09.md` — Phase 09 API decisions, metrics, and verification.
 - `Content_Hub_Development_Roadmap (1).md` — original roadmap (source of truth).

@@ -59,6 +59,8 @@ export const goalInputSchema = z
     startDate: calendarDateSchema,
     deadline: calendarDateSchema,
     status: goalSelectableStatusSchema.default("ACTIVE"),
+    /** Follow the saved follower counts; ignored for other categories. */
+    autoUpdate: z.boolean().default(false),
   })
   .refine((data) => isValidDateRange(data.startDate, data.deadline), {
     path: ["deadline"],

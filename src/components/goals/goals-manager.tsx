@@ -73,6 +73,8 @@ export type SerializedGoal = {
   currentDisplay: string;
   startDateLabel: string;
   deadlineLabel: string;
+  /** Follows the saved follower counts while the goal is active. */
+  autoUpdate: boolean;
   /** Stored status, used by the edit form. */
   status: GoalStatus;
   /** Derived state, used for display and filtering. */
@@ -95,6 +97,7 @@ type FormValues = {
   startDate: string;
   deadline: string;
   status: SelectableStatus;
+  autoUpdate: boolean;
 };
 type FormState = { open: boolean; goal: SerializedGoal | null };
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
@@ -114,6 +117,7 @@ const EMPTY_VALUES: FormValues = {
   startDate: "",
   deadline: "",
   status: "ACTIVE",
+  autoUpdate: false,
 };
 
 const DEFAULT_FILTERS: GoalFilters = {
@@ -179,6 +183,8 @@ type GoalsManagerProps = {
   initialFilters: GoalFilters;
   /** Goal to scroll to and highlight when opened from a link. */
   focusGoalId: string | null;
+  /** Latest follower total per platform slug, and "ALL"; null if none. */
+  audienceTotals: Record<string, string | null>;
 };
 
 /**
@@ -202,6 +208,7 @@ function GoalsView({
   goals,
   initialFilters,
   focusGoalId,
+  audienceTotals,
 }: GoalsManagerProps) {
   const t = getDictionary(locale);
   const g = t.goals;
@@ -276,6 +283,7 @@ function GoalsView({
       // MISSED is derived and not selectable; every other status is kept so
       // editing a completed goal does not reopen it or clear `completedAt`.
       status: goal.status === "MISSED" ? "ACTIVE" : goal.status,
+      autoUpdate: goal.autoUpdate,
     });
     setFieldErrors({});
     setFormError(null);
@@ -302,6 +310,7 @@ function GoalsView({
         startDate: values.startDate,
         deadline: values.deadline,
         status: values.status,
+        autoUpdate: values.autoUpdate,
       };
       const result: ActionResult<{ id: string }> = form.goal
         ? await updateGoalAction({ id: form.goal.id, ...payload })
@@ -332,6 +341,15 @@ function GoalsView({
       setDeleteError(g.deleteError);
     });
   }
+
+  const canAutoUpdate = values.category === "FOLLOWERS";
+  const audienceTotal = audienceTotals[values.platformSlug || "ALL"];
+  // While following, the server takes the value from the saved counts.
+  const isFollowing =
+    canAutoUpdate &&
+    values.autoUpdate &&
+    values.status === "ACTIVE" &&
+    audienceTotal !== null;
 
   const countLabel = `${goals.length} ${
     goals.length === 1 ? g.goalCountOne : g.goalsCount
@@ -512,7 +530,7 @@ function GoalsView({
                   </div>
                   <div className="flex flex-col gap-0.5">
                     <span className="text-xs text-muted-foreground">
-                      {g.currentLabel}
+                      {goal.autoUpdate ? g.currentAutomatic : g.currentLabel}
                     </span>
                     <span className="font-mono text-sm font-medium text-foreground">
                       {goal.currentDisplay}
@@ -539,16 +557,19 @@ function GoalsView({
                 </div>
 
                 <div className="mt-auto flex flex-wrap items-center justify-end gap-1 border-t pt-2.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setTrackingDialog({ kind: "value", goalId: goal.id })
-                    }
-                  >
-                    <TrendingUpIcon />
-                    {g.updateValue}
-                  </Button>
+                  {goal.autoUpdate &&
+                  (goal.status === "ACTIVE" || goal.status === "MISSED") ? null : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setTrackingDialog({ kind: "value", goalId: goal.id })
+                      }
+                    >
+                      <TrendingUpIcon />
+                      {g.updateValue}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -720,14 +741,14 @@ function GoalsView({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="goal-current" className="text-xs font-medium">
-                  {g.currentValue}
+                  {isFollowing ? g.currentAutomatic : g.currentValue}
                 </label>
                 <Input
                   id="goal-current"
-                  type="number"
+                  type={isFollowing ? "text" : "number"}
                   step="any"
                   min="0"
-                  value={values.currentValue}
+                  value={isFollowing ? audienceTotal : values.currentValue}
                   onChange={(event) =>
                     setValues((current) => ({
                       ...current,
@@ -735,6 +756,7 @@ function GoalsView({
                     }))
                   }
                   aria-invalid={Boolean(fieldErrors.currentValue)}
+                  disabled={isFollowing}
                   required
                 />
                 {fieldErrors.currentValue ? (
@@ -744,6 +766,32 @@ function GoalsView({
                 ) : null}
               </div>
             </div>
+
+            {canAutoUpdate ? (
+              <div className="flex flex-col gap-1">
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <input
+                    id="goal-auto"
+                    type="checkbox"
+                    checked={values.autoUpdate}
+                    onChange={(event) =>
+                      setValues((current) => ({
+                        ...current,
+                        autoUpdate: event.target.checked,
+                      }))
+                    }
+                    className="size-4 accent-primary"
+                  />
+                  {g.autoUpdate}
+                </label>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {g.autoUpdateNote}{" "}
+                  {audienceTotal === null
+                    ? g.autoUpdateNoCount
+                    : g.autoUpdateNow.replace("{count}", audienceTotal)}
+                </p>
+              </div>
+            ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">

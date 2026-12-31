@@ -6,8 +6,9 @@ goals, charts, and reports.
 
 > **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
 > 04 (Platforms Management), 05 (Goals Management), 06 (Goals Tracking),
-> 07 (Dashboard Overview), and 08 (Analytics & Charts) implemented and awaiting
-> review. Platform accounts, counts, and goals are stored in PostgreSQL; Settings
+> 07 (Dashboard Overview), 08 (Analytics & Charts), and 09 (API Integration)
+> implemented and awaiting review; 09 is not yet verified with live accounts (see
+> `docs/PLATFORM_SETUP.md`). Platform accounts, counts, and goals are stored in PostgreSQL; Settings
 > remains an honest placeholder. No sample or mock data is shown anywhere.
 
 ## Tech Stack
