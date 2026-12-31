@@ -1,8 +1,7 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { auth } from "@/lib/auth";
+import { requireSession } from "@/server/actions/session";
 import {
   createSocialAccount,
   updateSocialAccount,
@@ -11,17 +10,6 @@ import {
 } from "@/server/services/platforms";
 import { PLATFORM_SLUGS } from "@/server/validators/social-account";
 import type { ActionResult } from "@/lib/errors";
-
-/**
- * Server Actions are directly reachable over POST, so each one validates the
- * Better Auth session on the server in addition to the proxy's page guard.
- */
-async function requireSession() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
-    throw new Error("UNAUTHORIZED");
-  }
-}
 
 function revalidatePlatforms() {
   for (const locale of ["ar", "en"] as const) {

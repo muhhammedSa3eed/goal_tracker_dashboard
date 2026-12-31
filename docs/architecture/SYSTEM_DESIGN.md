@@ -1,7 +1,7 @@
 # System Design — Content Hub
 
 > This document grows with the project. It records the architecture decided in
-> Phases 01–04 and the intended shape of the system. Components marked
+> Phases 01–05 and the intended shape of the system. Components marked
 > **planned** do not exist yet.
 
 ## 1. High-Level Architecture
@@ -57,19 +57,20 @@
 | Path | Responsibility |
 | --- | --- |
 | `src/app/` | Routing, layouts, pages, loading/error/not-found UI, Route Handlers, Server Actions |
-| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (`platforms/` + `[slug]/` real, others placeholders) and their loading skeleton |
+| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (`platforms/` + `[slug]/`, `goals/` real, others placeholders) and their loading skeleton |
 | `src/proxy.ts` | Next 16 request proxy: locale redirects + Better Auth session guard for localized pages (Phases 02, auth, 04) |
 | `src/i18n/` | Locale config (`ar`, `en`, direction), typed dictionaries, server-side dictionary loader |
 | `src/components/ui/` | shadcn/ui primitives (source-owned), RTL-ready |
 | `src/components/layout/` | App shell: sidebar, header, page header, language/theme switchers, theme provider (Phase 02) |
 | `src/components/shared/` | Reusable composite components: `SignalMark`, `PlaceholderPage`, `PlaceholderState` (more in later phases) |
 | `src/components/platforms/` | Platforms UI: manager (client), streamed data region + skeleton (server) (Phase 04) |
+| `src/components/goals/` | Goals UI: manager + client-side filters, streamed data region + skeleton (server) (Phase 05) |
 | `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
-| `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`) |
-| `src/server/actions/` | Session-checked Server Actions for authenticated mutations (Phase 03/04) |
+| `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`), `validations/common.ts` |
+| `src/server/actions/` | Session-checked Server Actions (`session.ts` guard; `social-accounts.ts`, `goals.ts`) |
 | `src/server/db/` | Prisma 7 client singleton (`PrismaPg` adapter) and data access (Phase 03) |
-| `src/server/services/` | Business rules, independent of UI and HTTP (Phase 03/04) |
-| `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03/04) |
+| `src/server/services/` | Business rules, independent of UI and HTTP (Phase 03–05) |
+| `src/server/validators/` | Zod schemas shared by forms, actions, and routes (Phase 03–05) |
 | `src/types/` | Shared TypeScript types |
 | `worker/` | Standalone Node.js scheduler/sync process (Phase 10) |
 | `docs/` | Project context, architecture, phase tracking |
@@ -114,9 +115,9 @@
 - Not found: `[locale]/not-found.tsx` plus the `[...notFound]` catch-all that
   calls `notFound()` with `instant = false`, returning real HTTP 404 responses
   with the localized UI inside the shell.
-- Placeholders: Overview, Goals, Analytics, and Settings render
-  `PlaceholderPage` with a phase badge and no fake data. Platforms renders real
-  PostgreSQL data behind a `<Suspense>` boundary.
+- Placeholders: Overview, Analytics, and Settings render `PlaceholderPage`
+  with a phase badge and no fake data. Platforms and Goals render real
+  PostgreSQL data behind `<Suspense>` boundaries.
 - RTL: shadcn primitives were patched to logical utilities (`ps/pe/ms/me`,
   `start/end`, `border-s`, `rtl:rotate-180`); `SidebarProvider` takes `dir`,
   the sidebar side and trigger icon follow it, and tooltips open on the correct
@@ -126,9 +127,12 @@
 
 1. **Reads:** page shell (static/cached) → `<Suspense>` → `connection()` +
    service → Prisma → PostgreSQL → serialized props to client UI.
-2. **Writes:** client UI → Server Action (`auth.api.getSession` guard) →
-   Zod validation → service (business rules, duplicate checks) → Prisma →
-   PostgreSQL → `revalidatePath` + `router.refresh()`.
+2. **Writes:** client UI → Server Action (`requireSession()` →
+   `auth.api.getSession`) → Zod validation → service (business rules, duplicate
+   checks, date/status rules) → Prisma → PostgreSQL → `revalidatePath` +
+   `router.refresh()`.
+   Goal filters (platform / status / category) run client-side over the loaded
+   goal list, so changing a filter needs no DB round-trip.
 3. **Sync (planned, Phases 09–10):** worker scheduler reads `AppSettings`,
    selects due accounts, calls official platform APIs, and appends
    `MetricSnapshot` + `SyncLog` rows.
@@ -147,13 +151,21 @@
 - Platform failures must be isolated per account so one failing platform does
   not block the others (when API sync is implemented).
 
-## 5. Date & Time Handling (Phase 03)
+## 5. Date & Time Handling (Phase 03, refined in Phase 05)
 
-- All `DateTime` columns are `TIMESTAMPTZ(3)` UTC instants.
+- All `DateTime` columns are `TIMESTAMPTZ(3)` UTC instants. Every Prisma
+  connection must set the session timezone to UTC (`src/server/db/prisma.ts`),
+  because `@prisma/adapter-pg` drops the offset; the future worker must too.
 - `src/lib/dates.ts` provides `toUtcDate`, `formatInTimezone` (default
-  `Africa/Cairo`), and `isValidDateRange`.
-- Goal start dates and deadlines are calendar dates interpreted in the app's
-  configured timezone (`AppSettings.timezone`, editable in Phase 11).
+  `Africa/Cairo`), `isValidDateRange`, `parseCalendarDate`, and
+  `formatCalendarDate`.
+- Instants such as `completedAt` and `lastSyncedAt` are displayed via
+  `formatInTimezone` in the configured app timezone (`Africa/Cairo` default,
+  editable in Phase 11).
+- Goal `startDate` and `deadline` are **calendar dates**: parsed from
+  `YYYY-MM-DD` to UTC midnight and formatted back in UTC, so the entered date
+  never shifts across app/server timezones. Date-range validation compares
+  these UTC midnights.
 - Display labels are formatted on the server before passing to client
   components to avoid locale/timezone hydration mismatches.
 
@@ -178,3 +190,9 @@ Phase 04 duplicate rules: one account per `(platform, normalized handle)` and
 per `(platform, normalized URL)`. Handles are lowercased with leading `@`
 removed; URLs are compared case-insensitively on host/path with trailing
 slashes removed.
+
+Phase 05 goal rules: `platformId` is `null` for global goals or a platform FK
+for scoped goals; `targetValue > 0`, `currentValue >= 0` (manually entered),
+`0–100` for `ENGAGEMENT` percentages, `startDate <= deadline`; `completedAt` is
+set/cleared with the `COMPLETED` status (`MISSED` is reserved for Phase 06
+tracking).

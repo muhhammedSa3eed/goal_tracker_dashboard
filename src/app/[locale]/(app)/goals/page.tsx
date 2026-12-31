@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { TargetIcon } from "lucide-react";
-import { PlaceholderPage } from "@/components/shared/placeholder-page";
+import { PageHeader } from "@/components/layout/page-header";
+import { GoalsContent } from "@/components/goals/goals-content";
+import { GoalsSkeleton } from "@/components/goals/goals-skeleton";
 import { resolveLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 
@@ -14,7 +16,19 @@ export async function generateMetadata({
 export default async function GoalsPage({
   params,
 }: PageProps<"/[locale]/goals">) {
-  const { locale } = await params;
-  const t = getDictionary(resolveLocale(locale));
-  return <PlaceholderPage page={t.pages.goals} icon={TargetIcon} />;
+  const { locale: rawLocale } = await params;
+  const locale = resolveLocale(rawLocale);
+  const t = getDictionary(locale);
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 sm:gap-8">
+      <PageHeader
+        title={t.pages.goals.title}
+        description={t.pages.goals.description}
+      />
+      <Suspense fallback={<GoalsSkeleton locale={locale} />}>
+        <GoalsContent locale={locale} />
+      </Suspense>
+    </div>
+  );
 }

@@ -1,10 +1,14 @@
 import type { LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PlaceholderState } from "@/components/shared/placeholder-state";
-import type { Dictionary } from "@/i18n/dictionaries/en";
-
 type PlaceholderPageProps = {
-  page: Dictionary["pages"][keyof Dictionary["pages"]];
+  page: {
+    title: string;
+    description: string;
+    placeholderTitle: string;
+    placeholderDescription: string;
+    phase: string;
+  };
   icon: LucideIcon;
 };
 
