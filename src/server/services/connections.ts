@@ -1,0 +1,213 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/server/db/prisma";
+import { AppError, toActionError, type ActionResult } from "@/lib/errors";
+import { isConnectable, type ConnectablePlatform } from "@/lib/platform-metrics";
+import { getProviderConfig, PROVIDERS } from "@/server/integrations";
+import {
+  ProviderError,
+  type ProviderErrorKind,
+  type ProviderProfile,
+} from "@/server/integrations/provider";
+import {
+  prepareRevocation,
+  readTokens,
+  saveTokens,
+} from "@/server/services/connection-tokens";
+import { refreshAutomaticGoals } from "@/server/services/goal-automation";
+import {
+  connectionInputSchema,
+  normalizeHandle,
+} from "@/server/validators/social-account";
+
+/** Minimum time between two successful syncs of one account. */
+const SYNC_COOLDOWN_MS = 60_000;
+
+export type ConnectOutcome =
+  | "connected"
+  | "WRONG_ACCOUNT"
+  | "ALREADY_LINKED"
+  | "NOT_FOUND"
+  | ProviderErrorKind;
+
+function errorKind(error: unknown): ProviderErrorKind {
+  if (error instanceof ProviderError) return error.kind;
+  console.error(
+    "[PlatformSync]",
+    error instanceof Error ? error.name : "Unknown error"
+  );
+  return "UNEXPECTED";
+}
+
+async function saveProfile(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  profile: ProviderProfile,
+  startedAt: Date
+) {
+  const now = new Date();
+  await tx.socialAccount.update({
+    where: { id: accountId },
+    data: {
+      externalAccountId: profile.externalId,
+      connectionStatus: "CONNECTED",
+      lastSyncedAt: now,
+    },
+  });
+  await tx.metricSnapshot.create({
+    data: {
+      socialAccountId: accountId,
+      recordedAt: now,
+      followers: profile.followers,
+      views: profile.views,
+      postsCount: profile.postsCount,
+      rawPayload: { source: "api" },
+    },
+  });
+  await tx.syncLog.create({
+    data: {
+      socialAccountId: accountId,
+      status: "SUCCESS",
+      startedAt,
+      finishedAt: now,
+    },
+  });
+}
+
+/**
+ * Finish signing in: trade the code for tokens, make sure it is the account the
+ * owner added, then save the tokens and a first measurement together.
+ */
+export async function completeConnection(
+  platform: ConnectablePlatform,
+  accountId: string,
+  code: string
+): Promise<{ outcome: ConnectOutcome; foundHandle?: string }> {
+  const startedAt = new Date();
+  try {
+    const config = getProviderConfig(platform);
+    if (!config) return { outcome: "SETUP" };
+    const account = await prisma.socialAccount.findFirst({
+      where: { id: accountId, platform: { slug: platform } },
+      select: { id: true, handle: true },
+    });
+    if (!account) return { outcome: "NOT_FOUND" };
+
+    const provider = PROVIDERS[platform];
+    const tokens = await provider.exchangeCode(config, code);
+    const profile = await provider.fetchProfile(tokens.accessToken);
+    // Refused tokens are dropped here and never stored.
+    if (!profile.handle || normalizeHandle(profile.handle) !== account.handle) {
+      return {
+        outcome: "WRONG_ACCOUNT",
+        foundHandle: profile.handle ? normalizeHandle(profile.handle) : undefined,
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await saveTokens(tx, account.id, tokens);
+      await saveProfile(tx, account.id, profile, startedAt);
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return { outcome: "ALREADY_LINKED" };
+    }
+    return { outcome: errorKind(error) };
+  }
+  await refreshAutomaticGoals();
+  return { outcome: "connected" };
+}
+
+/**
+ * Fetch one account's current counts. A failure is logged and never changes
+ * saved counts; only a dead token marks the account as needing a new sign-in.
+ */
+export async function syncAccount(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  const startedAt = new Date();
+  let id: string;
+  try {
+    ({ id } = connectionInputSchema.parse(raw));
+    const account = await prisma.socialAccount.findUnique({
+      where: { id },
+      include: { platform: true, connection: true },
+    });
+    if (!account?.connection || !isConnectable(account.platform.slug)) {
+      throw new AppError("NOT_FOUND", "NOT_CONNECTED", 404);
+    }
+    if (
+      account.lastSyncedAt &&
+      startedAt.getTime() - account.lastSyncedAt.getTime() < SYNC_COOLDOWN_MS
+    ) {
+      throw new AppError("CONFLICT", "TOO_SOON", 409);
+    }
+
+    try {
+      const config = getProviderConfig(account.platform.slug);
+      if (!config) throw new ProviderError("SETUP");
+      const provider = PROVIDERS[account.platform.slug];
+      let tokens = readTokens(account.connection);
+      const renewed = await provider.renew(config, tokens);
+      if (renewed) {
+        // Saved at once, so a failed fetch never loses a renewed token.
+        await saveTokens(prisma, id, renewed);
+        tokens = renewed;
+      }
+      const profile = await provider.fetchProfile(tokens.accessToken);
+      if (profile.externalId !== account.externalAccountId) {
+        throw new ProviderError("RECONNECT");
+      }
+      await prisma.$transaction((tx) => saveProfile(tx, id, profile, startedAt));
+    } catch (error) {
+      const kind = errorKind(error);
+      await prisma.$transaction([
+        prisma.syncLog.create({
+          data: {
+            socialAccountId: id,
+            status: "FAILED",
+            message: kind,
+            startedAt,
+            finishedAt: new Date(),
+          },
+        }),
+        ...(kind === "RECONNECT"
+          ? [
+              prisma.socialAccount.update({
+                where: { id },
+                data: { connectionStatus: "ERROR" },
+              }),
+            ]
+          : []),
+      ]);
+      return { ok: false, error: { code: "INTERNAL_ERROR", message: kind } };
+    }
+  } catch (error) {
+    return toActionError(error);
+  }
+  await refreshAutomaticGoals();
+  return { ok: true, data: { id } };
+}
+
+/** Delete the tokens and go back to manual entry. Saved history is kept. */
+export async function disconnectAccount(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const { id } = connectionInputSchema.parse(raw);
+    const revoke = await prepareRevocation(id);
+    await prisma.$transaction([
+      prisma.platformConnection.deleteMany({ where: { socialAccountId: id } }),
+      prisma.socialAccount.update({
+        where: { id },
+        data: { connectionStatus: "MANUAL", externalAccountId: null },
+      }),
+    ]);
+    await revoke();
+    return { ok: true, data: { id } };
+  } catch (error) {
+    return toActionError(error);
+  }
+}

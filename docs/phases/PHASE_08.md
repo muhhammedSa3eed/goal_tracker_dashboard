@@ -23,8 +23,8 @@ only; other metrics are decided in Phase 09.
 - [x] Platform comparison table: latest count and change in the period.
 - [x] 7 / 30 / 90 days and all-time filters, plus a platform filter, in the URL.
 - [x] Empty, loading, and error states; a numbers table under each chart.
-- [ ] Content Publishing Activity chart — **deferred to Phase 09**: the roadmap
-  asks for it once publishing data exists, and none is stored yet.
+- [ ] Content Publishing Activity chart — **still open**: the roadmap asks for it
+  once publishing data exists. Phase 09 saves post counts but not posts or dates.
 
 ## History Rules
 

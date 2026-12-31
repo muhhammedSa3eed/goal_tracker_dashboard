@@ -7,7 +7,7 @@ export const platformSlugSchema = z.enum(PLATFORM_SLUGS);
 
 /** Handles are case-insensitive and may be entered with a leading `@`. */
 export function normalizeHandle(handle: string): string {
-  return handle.trim().replace(/^@+/, "").toLowerCase();
+  return handle.trim().normalize("NFC").replace(/^@+/, "").toLowerCase();
 }
 
 /** Compare profile URLs ignoring trailing slashes and host/path casing. */
@@ -30,7 +30,8 @@ export const socialAccountInputSchema = z.object({
         .min(1, "Handle is required")
         .max(60)
         .regex(
-          /^[a-z0-9._-]+$/,
+          // YouTube handles can use letters of many languages, such as Arabic.
+          /^[\p{L}\p{M}\p{N}._·-]+$/u,
           "Handle may contain letters, numbers, dot, underscore, and dash"
         )
     ),
@@ -85,6 +86,10 @@ export const countsInputSchema = z
   .refine((data) => data.followers !== null || data.views !== null, {
     message: "Enter at least one count.",
   });
+
+export const connectionInputSchema = z.object({
+  id: z.string().min(1).max(128),
+});
 
 export const manualEntryDeleteSchema = z.object({
   id: z.string().min(1).max(128),

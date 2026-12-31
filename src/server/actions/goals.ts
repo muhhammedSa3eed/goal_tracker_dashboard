@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateDashboard } from "@/server/actions/revalidate";
 import { requireSession } from "@/server/actions/session";
 import * as goals from "@/server/services/goals";
 import type { ActionResult } from "@/lib/errors";
@@ -14,11 +14,7 @@ async function run(
   await requireSession();
   const result = await mutate(input);
   if (result.ok) {
-    for (const locale of ["ar", "en"] as const) {
-      revalidatePath(`/${locale}/goals`);
-      revalidatePath(`/${locale}`);
-      revalidatePath(`/${locale}/analytics`);
-    }
+    revalidateDashboard();
   }
   return result;
 }

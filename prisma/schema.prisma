@@ -66,11 +66,27 @@ model SocialAccount {
   createdAt         DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime         @updatedAt @db.Timestamptz(3)
 
-  snapshots MetricSnapshot[]
-  syncLogs  SyncLog[]
+  snapshots  MetricSnapshot[]
+  syncLogs   SyncLog[]
+  connection PlatformConnection?
 
   @@unique([platformId, handle])
+  @@unique([platformId, externalAccountId])
   @@index([platformId])
+}
+
+/// Platform tokens, encrypted by the application. Kept apart from SocialAccount
+/// so account queries never return them.
+model PlatformConnection {
+  id                   String        @id @default(cuid())
+  socialAccountId      String        @unique
+  socialAccount        SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  accessToken          String
+  refreshToken         String?
+  accessTokenIssuedAt  DateTime      @db.Timestamptz(3)
+  accessTokenExpiresAt DateTime      @db.Timestamptz(3)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
 }
 
 model Goal {
@@ -86,6 +102,8 @@ model Goal {
   deadline     DateTime     @db.Timestamptz(3)
   status       GoalStatus   @default(ACTIVE)
   completedAt  DateTime?    @db.Timestamptz(3)
+  /// Follow the saved follower counts (FOLLOWERS goals only).
+  autoUpdate   Boolean      @default(false)
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
 

@@ -6,7 +6,7 @@ import {
   daysBetween,
   resolveStoredStatus,
 } from "@/lib/goal-tracking";
-import { ensurePlatforms } from "@/server/services/platforms";
+import { ensurePlatforms, getAudienceTotals } from "@/server/services/platforms";
 import { getAppTimezone } from "@/server/services/settings";
 import {
   goalInputSchema,
@@ -35,6 +35,7 @@ const goalSelect = {
   deadline: true,
   status: true,
   completedAt: true,
+  autoUpdate: true,
   createdAt: true,
   milestones: {
     orderBy: [{ targetValue: "asc" }, { createdAt: "asc" }],
@@ -74,6 +75,18 @@ async function resolvePlatformId(tx: Tx, slug: string | null) {
 
 function unitForCategory(category: GoalInput["category"]): string {
   return category === "ENGAGEMENT" ? "percent" : "count";
+}
+
+/**
+ * Apply the "Update automatically" switch to a goal being saved. An active goal
+ * takes the saved follower total at once; without any count, and for paused or
+ * completed goals, the entered value stays.
+ */
+async function applyAutoUpdate<T extends GoalInput>(input: T): Promise<T> {
+  const autoUpdate = input.autoUpdate && input.category === "FOLLOWERS";
+  if (!autoUpdate || input.status !== "ACTIVE") return { ...input, autoUpdate };
+  const total = (await getAudienceTotals()).get(input.platformSlug) ?? null;
+  return { ...input, autoUpdate, currentValue: total ?? input.currentValue };
 }
 
 function fieldError(field: string, message: string): ActionResult<never> {
@@ -166,8 +179,8 @@ async function syncTracking(tx: Tx, goalId: string, timeZone: string, now: Date)
 
 export async function createGoal(raw: unknown): Promise<IdResult> {
   try {
-    const input = goalInputSchema.parse(raw);
     await ensurePlatforms();
+    const input = await applyAutoUpdate(goalInputSchema.parse(raw));
     const timeZone = await getAppTimezone();
     const now = new Date();
 
@@ -180,6 +193,7 @@ export async function createGoal(raw: unknown): Promise<IdResult> {
           category: input.category,
           targetValue: input.targetValue,
           currentValue: input.currentValue,
+          autoUpdate: input.autoUpdate,
           unit: unitForCategory(input.category),
           startDate: input.startDate,
           deadline: input.deadline,
@@ -199,7 +213,7 @@ export async function createGoal(raw: unknown): Promise<IdResult> {
 
 export async function updateGoal(raw: unknown): Promise<IdResult> {
   try {
-    const input = goalUpdateSchema.parse(raw);
+    const input = await applyAutoUpdate(goalUpdateSchema.parse(raw));
     const timeZone = await getAppTimezone();
     const now = new Date();
 
@@ -218,6 +232,7 @@ export async function updateGoal(raw: unknown): Promise<IdResult> {
           category: input.category,
           targetValue: input.targetValue,
           currentValue: input.currentValue,
+          autoUpdate: input.autoUpdate,
           unit: unitForCategory(input.category),
           startDate: input.startDate,
           deadline: input.deadline,
@@ -233,6 +248,53 @@ export async function updateGoal(raw: unknown): Promise<IdResult> {
   }
 }
 
+type LockedGoal = Awaited<ReturnType<typeof lockGoal>>;
+
+/** An active goal whose value comes from the saved follower counts. */
+function followsAudience(goal: LockedGoal) {
+  return (
+    goal.autoUpdate &&
+    goal.category === "FOLLOWERS" &&
+    (goal.status === "ACTIVE" || goal.status === "MISSED")
+  );
+}
+
+async function writeValue(
+  tx: Tx,
+  previous: LockedGoal,
+  currentValue: number,
+  timeZone: string,
+  now: Date
+) {
+  const status = resolveStoredStatus(
+    previous.status === "MISSED" ? "ACTIVE" : previous.status,
+    { currentValue, targetValue: previous.targetValue },
+    previous
+  );
+  await tx.goal.update({
+    where: { id: previous.id },
+    data: {
+      currentValue,
+      status,
+      completedAt: resolveCompletedAt(status, previous, now),
+    },
+  });
+  await syncTracking(tx, previous.id, timeZone, now);
+}
+
+/**
+ * Set an automatic goal to a new follower total. Goals stop following once
+ * completed or paused, so losing a follower never reopens a finished goal.
+ */
+export async function followAudience(id: string, total: number) {
+  const timeZone = await getAppTimezone();
+  await prisma.$transaction(async (tx) => {
+    const previous = await lockGoal(tx, id);
+    if (!followsAudience(previous) || previous.currentValue === total) return;
+    await writeValue(tx, previous, total, timeZone, new Date());
+  });
+}
+
 /** Update only the current value, applying the same completion rules. */
 export async function updateGoalProgress(raw: unknown): Promise<IdResult> {
   try {
@@ -245,21 +307,10 @@ export async function updateGoalProgress(raw: unknown): Promise<IdResult> {
       if (previous.category === "ENGAGEMENT" && input.currentValue > 100) {
         return fieldError("currentValue", "ENGAGEMENT_RANGE");
       }
-
-      const status = resolveStoredStatus(
-        previous.status === "MISSED" ? "ACTIVE" : previous.status,
-        { currentValue: input.currentValue, targetValue: previous.targetValue },
-        previous
-      );
-      await tx.goal.update({
-        where: { id: input.id },
-        data: {
-          currentValue: input.currentValue,
-          status,
-          completedAt: resolveCompletedAt(status, previous, now),
-        },
-      });
-      await syncTracking(tx, input.id, timeZone, now);
+      if (followsAudience(previous)) {
+        return fieldError("currentValue", "AUTOMATIC");
+      }
+      await writeValue(tx, previous, input.currentValue, timeZone, now);
       return { ok: true, data: { id: input.id } };
     });
   } catch (error) {

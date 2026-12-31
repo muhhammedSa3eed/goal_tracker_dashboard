@@ -27,11 +27,14 @@ type Errors = { followers?: string; views?: string; form?: string };
 export function CountsDialog({
   account,
   audienceName,
+  syncedCounts,
   p,
   onClose,
 }: {
   account: SerializedAccount;
   audienceName: string;
+  /** Counts that come from the platform and cannot be typed in. */
+  syncedCounts: readonly ("followers" | "views")[];
   p: Dictionary["platforms"];
   onClose: () => void;
 }) {
@@ -79,7 +82,7 @@ export function CountsDialog({
 
   // The last known value is only a hint: saving it untouched would record an
   // old number as a new one.
-  const fields = [
+  const allFields = [
     { key: "followers", label: audienceName, last: account.followers },
     {
       key: "views",
@@ -87,6 +90,7 @@ export function CountsDialog({
       last: account.entries.find((entry) => entry.views !== null)?.views ?? null,
     },
   ] as const;
+  const fields = allFields.filter(({ key }) => !syncedCounts.includes(key));
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isPending && onClose()}>
@@ -103,6 +107,11 @@ export function CountsDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          {syncedCounts.length > 0 ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {fields.length > 0 ? p.someSynced : p.allSynced}
+            </p>
+          ) : null}
           {fields.map(({ key, label, last }) => (
             <div key={key} className="flex flex-col gap-1.5">
               <label htmlFor={`account-${key}`} className="text-xs font-medium">
@@ -207,9 +216,11 @@ export function CountsDialog({
             >
               {p.cancel}
             </Button>
-            <Button type="submit" disabled={isPending}>
-              {isPending ? p.saving : p.save}
-            </Button>
+            {fields.length > 0 ? (
+              <Button type="submit" disabled={isPending}>
+                {isPending ? p.saving : p.save}
+              </Button>
+            ) : null}
           </DialogFooter>
         </form>
       </DialogContent>

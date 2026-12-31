@@ -1,6 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { AppError, toActionError, type ActionResult } from "@/lib/errors";
+import { summarizeAudience } from "@/lib/overview";
+import { SYNCED_COUNTS } from "@/lib/platform-metrics";
+import { prepareRevocation } from "@/server/services/connection-tokens";
 import {
   PLATFORM_SLUGS,
   normalizeProfileUrl,
@@ -10,6 +13,7 @@ import {
   socialAccountActiveSchema,
   countsInputSchema,
   manualEntryDeleteSchema,
+  type PlatformSlug,
   type SocialAccountInput,
   type SocialAccountUpdate,
   type SocialAccountActive,
@@ -38,6 +42,8 @@ export type PlatformWithAccounts = {
     createdAt: Date;
     /** The newest stored count, or null when none was ever recorded. */
     latestFollowers: { followers: number; recordedAt: Date } | null;
+    /** Why the last sync failed, or null if it succeeded or never ran. */
+    lastSyncError: string | null;
   }[];
 };
 
@@ -75,6 +81,11 @@ export async function getPlatformsWithAccounts(): Promise<PlatformWithAccounts[]
             take: 1,
             select: { followers: true, recordedAt: true },
           },
+          syncLogs: {
+            orderBy: { startedAt: "desc" },
+            take: 1,
+            select: { status: true, message: true },
+          },
         },
       },
     },
@@ -84,8 +95,10 @@ export async function getPlatformsWithAccounts(): Promise<PlatformWithAccounts[]
   return platforms
     .map((platform) => ({
       ...platform,
-      accounts: platform.accounts.map(({ snapshots: [latest], ...account }) => ({
+      accounts: platform.accounts.map(({ snapshots: [latest], syncLogs: [lastSync], ...account }) => ({
         ...account,
+        lastSyncError:
+          lastSync?.status === "FAILED" ? lastSync.message : null,
         latestFollowers:
           latest && latest.followers !== null
             ? { followers: latest.followers, recordedAt: latest.recordedAt }
@@ -201,10 +214,12 @@ export async function deleteSocialAccount(
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const { id } = socialAccountDeleteSchema.parse(raw);
+    const revoke = await prepareRevocation(id);
     const deleted = await prisma.socialAccount.delete({
       where: { id },
       select: { id: true },
     });
+    await revoke();
     return { ok: true, data: deleted };
   } catch (error) {
     return toActionError(error);
@@ -225,6 +240,20 @@ export async function setSocialAccountActive(
   } catch (error) {
     return toActionError(error);
   }
+}
+
+/**
+ * The overview's follower totals: one per platform, and `null` for all of them.
+ * A total is null when no tracked account has a count.
+ */
+export async function getAudienceTotals() {
+  const platforms = await getPlatformsWithAccounts();
+  return new Map<string | null, number | null>([
+    [null, summarizeAudience(platforms.flatMap((p) => p.accounts)).total],
+    ...platforms.map(
+      (p) => [p.slug, summarizeAudience(p.accounts).total] as const
+    ),
+  ]);
 }
 
 const MANUAL_ENTRY = { path: ["source"], equals: "manual" };
@@ -257,10 +286,26 @@ export async function recordCounts(
     const input = countsInputSchema.parse(raw);
     const account = await prisma.socialAccount.findUnique({
       where: { id: input.accountId },
-      select: { id: true },
+      select: { id: true, connectionStatus: true, platform: true },
     });
     if (!account) {
       throw new AppError("NOT_FOUND", "The requested record was not found.", 404);
+    }
+    if (account.connectionStatus === "CONNECTED") {
+      // Mixing typed and synced numbers would show changes that never happened.
+      const synced = SYNCED_COUNTS[account.platform.slug as PlatformSlug].filter(
+        (metric) => input[metric] !== null
+      );
+      if (synced.length > 0) {
+        return {
+          ok: false,
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Invalid input provided.",
+            fields: Object.fromEntries(synced.map((m) => [m, ["SYNCED"]])),
+          },
+        };
+      }
     }
     const snapshot = await prisma.metricSnapshot.create({
       data: {

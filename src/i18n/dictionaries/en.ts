@@ -141,6 +141,35 @@ const en = {
       all: "All time",
     },
   },
+  connections: {
+    connect: "Connect",
+    reconnect: "Connect again",
+    disconnect: "Disconnect",
+    syncNow: "Sync now",
+    syncing: "Working…",
+    setupNeeded: "Setup needed: add this platform's keys first. The steps are in docs/PLATFORM_SETUP.md.",
+    manualOnly: "Manual only: TikTok does not approve apps made for personal use.",
+    disconnectTitle: "Disconnect this account?",
+    disconnectNote: "Its access is deleted from this app and its saved history is kept. You can then enter counts by hand again.",
+    results: {
+      connected: "Account connected. Its current counts were saved.",
+      DENIED: "You did not allow access, so nothing was connected.",
+      EXPIRED: "This sign-in expired or was already used. Please connect again.",
+      WRONG_ACCOUNT: "You signed in to a different account than the one added here. Sign in to the right one, or correct the handle. You signed in to:",
+      ALREADY_LINKED: "This channel or profile is already connected to another account here.",
+      NOT_FOUND: "That account is no longer in this app.",
+      NOT_CONNECTED: "This account is not connected.",
+      TOO_SOON: "This account was synced less than a minute ago. Try again shortly.",
+      WRONG_ORIGIN: "Open the app at the address in APP_BASE_URL, then connect.",
+      RECONNECT: "Access has ended. Connect again to keep syncing. Your saved history is safe.",
+      RATE_LIMITED: "The platform's request limit was reached. Try again later.",
+      TEMPORARY: "The platform did not respond. Try again later.",
+      SETUP: "The platform's keys are missing or not accepted. Check docs/PLATFORM_SETUP.md.",
+      MISSING_PERMISSION: "The permission to read your counts was not given. Connect again and allow it.",
+      NO_ACCOUNT: "That sign-in has no YouTube channel. Choose the account that owns the channel.",
+      UNEXPECTED: "Something unexpected went wrong. Nothing you saved was changed.",
+    },
+  },
   platforms: {
     title: "Platforms",
     description:
@@ -196,7 +225,7 @@ const en = {
     fieldUrl: "Enter a valid http(s) URL.",
     loadError: "Could not load platforms. Check the database connection.",
     helperNote:
-      "Accounts added here are manual records. Use Update counts to save dated follower and view counts; official API connections and automatic syncing arrive in Phase 09.",
+      "Connect YouTube and Instagram accounts to fetch their official counts, or save counts by hand with Update counts. TikTok is manual only. YouTube rounds subscriber counts down, so 12,345 arrives as 12,300.",
     audienceNames: {
       youtube: "Subscribers",
       instagram: "Followers",
@@ -215,6 +244,9 @@ const en = {
     confirmEntryDelete: "Delete for good",
     keepEntry: "Keep",
     entryDeleteError: "Could not delete the entry. Please try again.",
+    helperTitle: "Connected and manual accounts",
+    someSynced: "The follower count comes from the platform. Total views are not offered by its API, so you can still save them here.",
+    allSynced: "This account is connected, so its counts come from the platform. You can still delete entries you saved by hand.",
   },
   goals: {
     addGoal: "Add goal",
@@ -251,7 +283,7 @@ const en = {
     targetValue: "Target value",
     currentValue: "Current value (manual)",
     manualProgressNote:
-      "Enter the current value yourself. Automatic updates arrive with the platform connections in Phase 09.",
+      "Enter the current value yourself, or let a followers goal follow your saved counts.",
     startDate: "Start date",
     deadline: "Deadline",
     completedOn: "Completed on",
@@ -280,9 +312,10 @@ const en = {
     fieldDates: "The deadline must be on or after the start date.",
     fieldDateInvalid: "Enter a valid date.",
     fieldEngagement: "Engagement percentages must be between 0 and 100.",
-    helperTitle: "Manual progress values",
+    helperTitle:
+      "How progress is updated",
     helperNote:
-      "Goals may be global or tied to one platform. Use Update value to record progress; a goal completes by itself when it reaches its target. Automatic updates arrive in Phase 09.",
+      "Use Update value to record progress, or turn on automatic updates for a followers goal. A goal completes by itself when it reaches its target.",
     progress: "Progress",
     elapsed: "{days} elapsed",
     remaining: "{days} left",
@@ -318,6 +351,11 @@ const en = {
       PAUSED: "Paused",
       COMPLETED: "Completed",
     },
+    autoUpdate: "Update automatically",
+    autoUpdateNote: "The value follows the latest saved follower counts until the goal is completed or paused.",
+    autoUpdateNow: "Current count: {count}.",
+    autoUpdateNoCount: "No counts are saved for this scope yet, so the value above is used until there are.",
+    currentAutomatic: "Current (automatic)",
   },
   states: {
     loading: "Loading…",

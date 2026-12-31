@@ -29,6 +29,7 @@ export async function generateMetadata({
 
 export default async function PlatformDetailPage({
   params,
+  searchParams,
 }: PageProps<"/[locale]/platforms/[slug]">) {
   const { locale: rawLocale, slug } = await params;
   if (!isPlatformSlug(slug)) notFound();
@@ -43,7 +44,11 @@ export default async function PlatformDetailPage({
         description={t.platforms.description}
       />
       <Suspense fallback={<PlatformsSkeleton locale={locale} count={1} />}>
-        <PlatformsContent locale={locale} slug={slug} />
+        <PlatformsContent
+          locale={locale}
+          slug={slug}
+          searchParams={searchParams}
+        />
       </Suspense>
     </div>
   );
