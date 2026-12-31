@@ -3,12 +3,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  FlagIcon,
   GlobeIcon,
   InfoIcon,
   PencilIcon,
   PlusIcon,
   TargetIcon,
   Trash2Icon,
+  TrendingUpIcon,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +25,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { GoalProgress } from "@/components/goals/goal-progress";
+import {
+  GoalMilestonesDialog,
+  GoalValueDialog,
+} from "@/components/goals/goal-tracking-dialogs";
 import {
   createGoalAction,
   deleteGoalAction,
@@ -32,13 +39,25 @@ import type { ActionResult } from "@/lib/errors";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import {
+  GOAL_TRACKING_STATES,
+  type GoalTrackingState,
+} from "@/lib/goal-tracking";
+import {
   GOAL_CATEGORIES,
   GOAL_SELECTABLE_STATUSES,
-  GOAL_STATUSES,
   type GoalCategory,
   type GoalStatus,
 } from "@/server/validators/goal";
 import { PLATFORM_SLUGS, type PlatformSlug } from "@/server/validators/social-account";
+
+export type SerializedMilestone = {
+  id: string;
+  title: string;
+  targetValue: number;
+  targetDisplay: string;
+  isReached: boolean;
+  reachedAtLabel: string | null;
+};
 
 export type SerializedGoal = {
   id: string;
@@ -53,7 +72,15 @@ export type SerializedGoal = {
   currentDisplay: string;
   startDateLabel: string;
   deadlineLabel: string;
+  /** Stored status, used by the edit form. */
   status: GoalStatus;
+  /** Derived state, used for display and filtering. */
+  state: GoalTrackingState;
+  progress: number;
+  progressLabel: string;
+  timelineLabels: string[];
+  milestones: SerializedMilestone[];
+  achievementLabel: string | null;
   completedAtLabel: string | null;
 };
 
@@ -72,7 +99,7 @@ type FormState = { open: boolean; goal: SerializedGoal | null };
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
 type Filters = {
   platform: "ALL" | "GLOBAL" | PlatformSlug;
-  status: "ALL" | GoalStatus;
+  status: "ALL" | GoalTrackingState;
   category: "ALL" | GoalCategory;
 };
 
@@ -110,7 +137,9 @@ function localizeFieldErrors(
     else if (key === "targetValue") {
       out.targetValue = combined.includes("Engagement")
         ? g.fieldEngagement
-        : g.fieldTarget;
+        : combined.includes("BELOW_MILESTONE")
+          ? g.fieldTargetBelowMilestone
+          : g.fieldTarget;
     } else if (key === "currentValue") {
       out.currentValue = combined.includes("Engagement")
         ? g.fieldEngagement
@@ -124,22 +153,22 @@ function localizeFieldErrors(
   return out;
 }
 
-function StatusBadge({
-  status,
+function StateBadge({
+  state,
   labels,
 }: {
-  status: GoalStatus;
-  labels: Record<GoalStatus, string>;
+  state: GoalTrackingState;
+  labels: Record<GoalTrackingState, string>;
 }) {
   const variant =
-    status === "ACTIVE"
+    state === "IN_PROGRESS"
       ? "default"
-      : status === "COMPLETED"
+      : state === "COMPLETED"
         ? "secondary"
-        : status === "MISSED"
+        : state === "OVERDUE"
           ? "destructive"
           : "outline";
-  return <Badge variant={variant}>{labels[status]}</Badge>;
+  return <Badge variant={variant}>{labels[state]}</Badge>;
 }
 
 export function GoalsManager({
@@ -165,6 +194,13 @@ export function GoalsManager({
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [isDeleting, startDeleting] = React.useTransition();
 
+  const [trackingDialog, setTrackingDialog] = React.useState<{
+    kind: "value" | "milestones";
+    goalId: string;
+  } | null>(null);
+  // Looked up by id so an open dialog follows refreshed data.
+  const trackedGoal = goals.find((goal) => goal.id === trackingDialog?.goalId);
+
   const [filters, setFilters] = React.useState<Filters>(DEFAULT_FILTERS);
   const hasFilters =
     filters.platform !== "ALL" ||
@@ -180,7 +216,7 @@ export function GoalsManager({
     ) {
       return false;
     }
-    if (filters.status !== "ALL" && goal.status !== filters.status) return false;
+    if (filters.status !== "ALL" && goal.state !== filters.status) return false;
     if (filters.category !== "ALL" && goal.category !== filters.category) {
       return false;
     }
@@ -346,9 +382,9 @@ export function GoalsManager({
                 <option className={OPTION_CLASS} value="ALL">
                   {g.allStatuses}
                 </option>
-                {GOAL_STATUSES.map((status) => (
-                  <option className={OPTION_CLASS} key={status} value={status}>
-                    {g.statuses[status]}
+                {GOAL_TRACKING_STATES.map((state) => (
+                  <option className={OPTION_CLASS} key={state} value={state}>
+                    {g.states[state]}
                   </option>
                 ))}
               </select>
@@ -400,12 +436,12 @@ export function GoalsManager({
         <div className="grid gap-4 lg:grid-cols-2">
           {visibleGoals.map((goal) => (
             <Card key={goal.id}>
-              <CardContent className="flex flex-col gap-3.5 pt-4">
+              <CardContent className="flex flex-1 flex-col gap-3.5 pt-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
                     {goal.title}
                   </h2>
-                  <StatusBadge status={goal.status} labels={g.statuses} />
+                  <StateBadge state={goal.state} labels={g.states} />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -441,6 +477,8 @@ export function GoalsManager({
                   </div>
                 </div>
 
+                <GoalProgress goal={goal} g={g} />
+
                 <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>
@@ -457,7 +495,27 @@ export function GoalsManager({
                   ) : null}
                 </div>
 
-                <div className="flex items-center justify-end gap-1 border-t pt-2.5">
+                <div className="mt-auto flex flex-wrap items-center justify-end gap-1 border-t pt-2.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setTrackingDialog({ kind: "value", goalId: goal.id })
+                    }
+                  >
+                    <TrendingUpIcon />
+                    {g.updateValue}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setTrackingDialog({ kind: "milestones", goalId: goal.id })
+                    }
+                  >
+                    <FlagIcon />
+                    {g.milestones}
+                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -484,6 +542,24 @@ export function GoalsManager({
           ))}
         </div>
       )}
+
+      {trackingDialog && trackedGoal ? (
+        trackingDialog.kind === "value" ? (
+          <GoalValueDialog
+            key={trackedGoal.id}
+            goal={trackedGoal}
+            g={g}
+            onClose={() => setTrackingDialog(null)}
+          />
+        ) : (
+          <GoalMilestonesDialog
+            key={trackedGoal.id}
+            goal={trackedGoal}
+            g={g}
+            onClose={() => setTrackingDialog(null)}
+          />
+        )
+      ) : null}
 
       <Dialog
         open={form.open}
@@ -697,6 +773,7 @@ export function GoalsManager({
                   </option>
                 ))}
               </select>
+              <p className="text-xs text-muted-foreground">{g.statusNote}</p>
             </div>
 
             {formError ? (
