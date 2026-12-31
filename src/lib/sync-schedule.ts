@@ -40,10 +40,13 @@ export function planAfterFailure(
   kind: ProviderErrorKind,
   failedAttempts: number,
   now: Date,
-  intervalMinutes: number
+  intervalMinutes: number,
+  /** 0 turns automatic retries off. */
+  maxRetries: number
 ): SyncPlan {
   const interval = normalizeInterval(intervalMinutes);
-  if (kind === "TEMPORARY" && failedAttempts < RETRY_DELAYS_MINUTES.length) {
+  const retries = Math.min(maxRetries, RETRY_DELAYS_MINUTES.length);
+  if (kind === "TEMPORARY" && failedAttempts < retries) {
     return {
       nextSyncAt: after(
         now,

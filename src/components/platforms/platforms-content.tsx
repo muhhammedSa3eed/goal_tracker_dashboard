@@ -1,18 +1,8 @@
 import { connection } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { PlatformsManager, type SerializedPlatform } from "@/components/platforms/platforms-manager";
-import {
-  getManualEntries,
-  getPlatformsWithAccounts,
-} from "@/server/services/platforms";
-import { getAppTimezone, getSyncSettings } from "@/server/services/settings";
-import { formatDateTime, formatInTimezone } from "@/lib/dates";
-import { isWorkerRunning } from "@/lib/sync-schedule";
+import { loadPlatforms } from "@/components/platforms/load-platforms";
+import { PlatformsManager } from "@/components/platforms/platforms-manager";
 import { SyncStatus } from "@/components/platforms/sync-status";
-import { getWorkerLastSeen } from "@/server/services/sync-scheduler";
-import { isConnectable } from "@/lib/platform-metrics";
-import { getProviderConfig } from "@/server/integrations";
-import { createFormatters } from "@/lib/format";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -74,16 +64,9 @@ export async function PlatformsContent({
   const params = await searchParams;
   const t = getDictionary(locale);
 
-  let platforms, entries, timeZone: string, syncSettings, workerLastSeen;
+  let loaded;
   try {
-    [platforms, entries, timeZone, syncSettings, workerLastSeen] =
-      await Promise.all([
-      getPlatformsWithAccounts(),
-      getManualEntries(),
-      getAppTimezone(),
-      getSyncSettings(),
-      getWorkerLastSeen(),
-    ]);
+    loaded = await loadPlatforms(locale);
   } catch {
     return (
       <Alert variant="destructive" role="alert">
@@ -92,73 +75,10 @@ export async function PlatformsContent({
     );
   }
 
-  const { dateLocale, number } = createFormatters(locale);
-  const now = new Date();
-  const isWorkerUp = isWorkerRunning(workerLastSeen, now);
-  // Only promise a next sync that will really happen.
-  const nextSyncLabel = (nextSyncAt: Date) =>
-    !isWorkerUp || !syncSettings.isEnabled
-      ? null
-      : nextSyncAt <= now
-        ? t.connections.nextSyncSoon
-        : formatDateTime(nextSyncAt, dateLocale, timeZone);
-  const serialized: SerializedPlatform[] = platforms
-    .filter((platform) => !slug || platform.slug === slug)
-    .map((platform) => ({
-      id: platform.id,
-      slug: platform.slug as PlatformSlug,
-      name: platform.name,
-      // Only whether setup is complete; credentials never leave the server.
-      connection: !isConnectable(platform.slug)
-        ? "manual"
-        : getProviderConfig(platform.slug)
-          ? "ready"
-          : "setup",
-      accounts: platform.accounts.map((account) => ({
-        id: account.id,
-        displayName: account.displayName,
-        handle: account.handle,
-        url: account.url,
-        connectionStatus: account.connectionStatus,
-        isActive: account.isActive,
-        lastSyncError: account.lastSyncError,
-        lastSyncedLabel: account.lastSyncedAt
-          ? formatDateTime(account.lastSyncedAt, dateLocale, timeZone)
-          : null,
-        nextSyncLabel:
-          account.nextSyncAt &&
-          account.isActive &&
-          account.connectionStatus === "CONNECTED"
-            ? nextSyncLabel(account.nextSyncAt)
-            : null,
-        syncs: account.syncLogs.map((sync) => ({
-          id: sync.id,
-          isSuccess: sync.status === "SUCCESS",
-          trigger: sync.trigger,
-          reason: sync.message,
-          atLabel: formatDateTime(sync.startedAt, dateLocale, timeZone),
-        })),
-        followers: account.latestFollowers?.followers ?? null,
-        entries: (entries.get(account.id) ?? []).map((entry) => ({
-          id: entry.id,
-          views: entry.views,
-          label: [
-            entry.followers === null
-              ? null
-              : `${t.platforms.audienceNames[platform.slug as PlatformSlug]}: ${number(entry.followers)}`,
-            entry.views === null
-              ? null
-              : `${t.platforms.totalViews}: ${number(entry.views)}`,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          recordedLabel: formatInTimezone(entry.recordedAt, dateLocale, timeZone),
-        })),
-        followersLabel: account.latestFollowers
-          ? `${number(account.latestFollowers.followers)} · ${formatInTimezone(account.latestFollowers.recordedAt, dateLocale, timeZone)}`
-          : null,
-      })),
-    }));
+  const { settings, isWorkerUp } = loaded;
+  const serialized = loaded.platforms.filter(
+    (platform) => !slug || platform.slug === slug
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -168,9 +88,9 @@ export async function PlatformsContent({
       ) ? (
         <SyncStatus
           locale={locale}
-          isEnabled={syncSettings.isEnabled}
+          isEnabled={settings.autoSyncEnabled}
           isWorkerRunning={isWorkerUp}
-          intervalMinutes={syncSettings.intervalMinutes}
+          intervalMinutes={settings.syncIntervalMinutes}
         />
       ) : null}
       <PlatformsManager

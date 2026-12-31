@@ -15,7 +15,7 @@ import {
   saveRenewedTokens,
 } from "@/server/services/connection-tokens";
 import { refreshAutomaticGoals } from "@/server/services/goal-automation";
-import { getSyncSettings } from "@/server/services/settings";
+import { getSettings } from "@/server/services/settings";
 import {
   finishLease,
   LeaseLostError,
@@ -117,13 +117,13 @@ export async function completeConnection(
       };
     }
 
-    const { intervalMinutes } = await getSyncSettings();
+    const { syncIntervalMinutes } = await getSettings();
     await prisma.$transaction(async (tx) => {
       await saveNewConnection(
         tx,
         account.id,
         tokens,
-        planAfterSuccess(new Date(), intervalMinutes)
+        planAfterSuccess(new Date(), syncIntervalMinutes)
       );
       await saveProfile(tx, account.id, profile, "CONNECT", startedAt);
     });
@@ -151,7 +151,10 @@ async function runSync(
 ): Promise<ProviderErrorKind | "SKIPPED" | null> {
   const isScheduled = trigger === "SCHEDULED";
   const startedAt = new Date();
-  const leaseId = await takeLease(accountId, { onlyIfDue: isScheduled });
+  const leaseId = await takeLease(
+    accountId,
+    isScheduled ? { platforms: (await getSettings()).syncPlatforms } : null
+  );
   if (!leaseId) return "SKIPPED";
 
   // Read after taking the lease, so these are the tokens it protects.
@@ -159,7 +162,6 @@ async function runSync(
     where: { id: accountId },
     include: { platform: true, connection: true },
   });
-  const { intervalMinutes } = await getSyncSettings();
   if (!account?.connection) return "SKIPPED";
 
   try {
@@ -180,8 +182,10 @@ async function runSync(
     if (profile.externalId !== account.externalAccountId) {
       throw new ProviderError("RECONNECT");
     }
+    // Read now, not at the start: the interval may have changed meanwhile.
+    const { syncIntervalMinutes } = await getSettings();
     await prisma.$transaction(async (tx) => {
-      const plan = planAfterSuccess(new Date(), intervalMinutes);
+      const plan = planAfterSuccess(new Date(), syncIntervalMinutes);
       await finishLease(tx, accountId, leaseId, plan);
       await saveProfile(tx, accountId, profile, trigger, startedAt);
     });
@@ -189,6 +193,7 @@ async function runSync(
     if (error instanceof LeaseLostError) return "SKIPPED";
     const kind = errorKind(error);
     const now = new Date();
+    const settings = await getSettings();
     // A failed manual try leaves the schedule alone, except after a limit.
     const plan =
       isScheduled || kind === "RATE_LIMITED"
@@ -196,7 +201,8 @@ async function runSync(
             kind,
             account.connection.failedAttempts,
             now,
-            intervalMinutes
+            settings.syncIntervalMinutes,
+            settings.autoRetryEnabled ? settings.retryAttempts : 0
           )
         : {};
     try {

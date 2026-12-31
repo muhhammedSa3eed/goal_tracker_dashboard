@@ -23,16 +23,15 @@ import { FilterLinks } from "@/components/shared/filter-links";
 import { getAnalytics } from "@/server/services/analytics";
 import {
   ANALYTICS_PERIODS,
-  DEFAULT_PERIOD,
   type MetricHistory,
 } from "@/lib/analytics";
-import { formatCalendarDate } from "@/lib/dates";
-import { createFormatters } from "@/lib/format";
+import { createDateFormatters, createFormatters } from "@/lib/format";
+import { platformFromParam } from "@/lib/settings";
+import { getSettings } from "@/server/services/settings";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
 import {
   PLATFORM_SLUGS,
-  platformSlugSchema,
   type PlatformSlug,
 } from "@/server/validators/social-account";
 
@@ -85,17 +84,16 @@ export async function AnalyticsContent({
 }) {
   await connection();
   const params = await searchParams;
-  const slug = platformSlugSchema.safeParse(params.platform);
-  const platform = slug.success ? slug.data : null;
-  const period =
-    ANALYTICS_PERIODS.find((option) => option === params.period) ??
-    DEFAULT_PERIOD;
-
   const t = getDictionary(locale);
   const a = t.analytics;
 
-  let data;
+  let settings, platform: PlatformSlug | null, period, data;
   try {
+    settings = await getSettings();
+    platform = platformFromParam(params.platform, settings.defaultPlatform);
+    period =
+      ANALYTICS_PERIODS.find((option) => option === params.period) ??
+      settings.defaultPeriod;
     data = await getAnalytics(platform, period);
   } catch {
     return (
@@ -106,15 +104,18 @@ export async function AnalyticsContent({
   }
 
   const { today, start, platforms, goals } = data;
-  const { dateLocale, number, percent, signed } = createFormatters(locale);
-  const dayLabel = (day: number) =>
-    formatCalendarDate(new Date(day), dateLocale);
+  const { number, percent, signed } = createFormatters(locale);
+  const { calendarDate } = createDateFormatters(locale, settings);
+  const dayLabel = (day: number) => calendarDate(new Date(day));
   const href = (next: { period?: string; platform?: PlatformSlug | null }) => {
     const query = new URLSearchParams();
     const nextPeriod = next.period ?? period;
     const nextPlatform = next.platform === undefined ? platform : next.platform;
-    if (nextPeriod !== DEFAULT_PERIOD) query.set("period", nextPeriod);
-    if (nextPlatform) query.set("platform", nextPlatform);
+    // Saved defaults need no parameter; anything else is explicit.
+    if (nextPeriod !== settings.defaultPeriod) query.set("period", nextPeriod);
+    if (nextPlatform !== settings.defaultPlatform) {
+      query.set("platform", nextPlatform ?? "all");
+    }
     const text = query.toString();
     return `/${locale}/analytics${text ? `?${text}` : ""}`;
   };
@@ -192,6 +193,7 @@ export async function AnalyticsContent({
               end={today}
               locale={locale}
               carriedLabel={a.carried}
+              dateFormat={settings.dateFormat}
             />
             <ChartTable
               summary={a.showTable}
@@ -304,6 +306,7 @@ export async function AnalyticsContent({
                     end={today}
                     locale={locale}
                     carriedLabel={a.carried}
+                    dateFormat={settings.dateFormat}
                     className="h-44"
                   />
                   <ChartTable
@@ -355,6 +358,7 @@ export async function AnalyticsContent({
             })}
             end={today}
             locale={locale}
+            dateFormat={settings.dateFormat}
             a={a}
           />
         ) : (

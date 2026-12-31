@@ -1,6 +1,7 @@
 import type { Locale } from "@/i18n/config";
+import { formatDate, formatDateTime, type DateFormat } from "@/lib/dates";
 
-/** Locale-aware formatters for server-rendered labels. */
+/** Locale-aware number formatters. */
 export function createFormatters(locale: Locale) {
   const dateLocale = locale === "ar" ? "ar-EG-u-ca-gregory" : "en-GB";
   const numberFormatter = new Intl.NumberFormat(dateLocale, {
@@ -41,5 +42,22 @@ export function createFormatters(locale: Locale) {
     percent: (value: number) => `${numberFormatter.format(value)}%`,
     days: (count: number) => dayFormatter.format(count),
     hours: (count: number) => hourFormatter.format(count),
+  };
+}
+
+/** Date formatters that follow the saved timezone and date format. */
+export function createDateFormatters(
+  locale: Locale,
+  settings: { timezone: string; dateFormat: DateFormat }
+) {
+  const { dateLocale } = createFormatters(locale);
+  const { timezone, dateFormat } = settings;
+  return {
+    /** A calendar date (UTC midnight), which never shifts with the timezone. */
+    calendarDate: (date: Date) => formatDate(date, dateLocale, "UTC", dateFormat),
+    /** The local date of a moment. */
+    date: (date: Date) => formatDate(date, dateLocale, timezone, dateFormat),
+    dateTime: (date: Date) =>
+      formatDateTime(date, dateLocale, timezone, dateFormat),
   };
 }

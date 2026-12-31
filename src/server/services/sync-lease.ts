@@ -19,7 +19,8 @@ export class LeaseLostError extends Error {
 /** The lease id, or null if another sync holds it or it is not due. */
 export async function takeLease(
   accountId: string,
-  { onlyIfDue }: { onlyIfDue: boolean }
+  /** For scheduled syncs: the account must be due, on one of these platforms. */
+  scheduled: { platforms: string[] } | null
 ): Promise<string | null> {
   const now = new Date();
   const leaseId = randomUUID();
@@ -27,10 +28,14 @@ export async function takeLease(
     where: {
       socialAccountId: accountId,
       OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-      ...(onlyIfDue
+      ...(scheduled
         ? {
             nextSyncAt: { lte: now },
-            socialAccount: { isActive: true, connectionStatus: "CONNECTED" },
+            socialAccount: {
+              isActive: true,
+              connectionStatus: "CONNECTED",
+              platform: { slug: { in: scheduled.platforms } },
+            },
           }
         : {}),
     },

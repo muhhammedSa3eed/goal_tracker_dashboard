@@ -9,7 +9,7 @@ import { PLATFORM_SLUGS } from "@/server/validators/social-account";
  */
 export function revalidateDashboard() {
   for (const locale of locales) {
-    for (const path of ["", "/platforms", "/goals", "/analytics"]) {
+    for (const path of ["", "/platforms", "/goals", "/analytics", "/settings"]) {
       revalidatePath(`/${locale}${path}`);
     }
     for (const slug of PLATFORM_SLUGS) {

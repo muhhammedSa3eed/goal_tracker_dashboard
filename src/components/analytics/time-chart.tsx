@@ -10,8 +10,8 @@ import {
   YAxis,
 } from "recharts";
 import { dayTicks } from "@/lib/analytics";
-import { formatCalendarDate } from "@/lib/dates";
-import { createFormatters } from "@/lib/format";
+import type { DateFormat } from "@/lib/dates";
+import { createDateFormatters, createFormatters } from "@/lib/format";
 import type { Locale } from "@/i18n/config";
 
 const DAY_MS = 86_400_000;
@@ -49,6 +49,7 @@ export function TimeChart({
   end,
   locale,
   carriedLabel,
+  dateFormat,
   isPercent = false,
   className = "h-64",
 }: {
@@ -59,12 +60,16 @@ export function TimeChart({
   locale: Locale;
   /** Shown for a value carried from an earlier entry. */
   carriedLabel: string;
+  dateFormat: DateFormat;
   /** Fixed 0–100% axis with steps, for values that hold until changed. */
   isPercent?: boolean;
   className?: string;
 }) {
-  const { dateLocale, number, percent, compact, shortDate } =
-    createFormatters(locale);
+  const { number, percent, compact, shortDate } = createFormatters(locale);
+  const { calendarDate } = createDateFormatters(locale, {
+    timezone: "UTC",
+    dateFormat,
+  });
   const rows = toRows(series);
   const isRtl = locale === "ar";
   const format = isPercent ? percent : number;
@@ -125,7 +130,7 @@ export function TimeChart({
                   className="rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
                 >
                   <p className="mb-1 text-muted-foreground">
-                    {formatCalendarDate(new Date(row.day), dateLocale)}
+                    {calendarDate(new Date(row.day))}
                   </p>
                   {series
                     .filter(({ key }) => typeof row[key] === "number")

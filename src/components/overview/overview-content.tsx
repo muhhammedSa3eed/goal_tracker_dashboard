@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/empty";
 import { FilterLinks } from "@/components/shared/filter-links";
 import { getOverview } from "@/server/services/overview";
-import { formatCalendarDate, formatInTimezone } from "@/lib/dates";
-import { createFormatters } from "@/lib/format";
+import { createDateFormatters, createFormatters } from "@/lib/format";
+import { platformFromParam } from "@/lib/settings";
+import { getSettings } from "@/server/services/settings";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
 import {
@@ -95,11 +96,12 @@ export async function OverviewContent({
   await connection();
   const t = getDictionary(locale);
   const o = t.overview;
-  const slug = platformSlugSchema.safeParse((await searchParams).platform);
-  const platform = slug.success ? slug.data : null;
+  const params = await searchParams;
 
-  let overview;
+  let settings, platform, overview;
   try {
+    settings = await getSettings();
+    platform = platformFromParam(params.platform, settings.defaultPlatform);
     overview = await getOverview(platform);
   } catch {
     return (
@@ -109,9 +111,9 @@ export async function OverviewContent({
     );
   }
 
-  const { audience, goals, achievements, timeZone } = overview;
-  const { dateLocale, number, percent, days } = createFormatters(locale);
-  const instant = (date: Date) => formatInTimezone(date, dateLocale, timeZone);
+  const { audience, goals, achievements } = overview;
+  const { number, percent, days } = createFormatters(locale);
+  const { calendarDate, date: instant } = createDateFormatters(locale, settings);
   const goalsHref = (params: Record<string, string> = {}) => {
     const query = new URLSearchParams({
       ...(platform ? { platform } : {}),
@@ -134,7 +136,11 @@ export async function OverviewContent({
       label={o.filterLabel}
       options={[null, ...PLATFORM_SLUGS].map((option) => ({
         label: option ? t.platforms.names[option] : t.goals.allPlatforms,
-        href: option ? `/${locale}?platform=${option}` : `/${locale}`,
+        // The saved default needs no parameter; anything else is explicit.
+        href:
+          option === settings.defaultPlatform
+            ? `/${locale}`
+            : `/${locale}?platform=${option ?? "all"}`,
         isActive: option === platform,
       }))}
     />
@@ -326,7 +332,7 @@ export async function OverviewContent({
                       )}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {formatCalendarDate(goal.deadline, dateLocale)}
+                  {calendarDate(goal.deadline)}
                 </p>
               </div>
             </li>

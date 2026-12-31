@@ -202,6 +202,14 @@ model SyncLog {
 }
 
 model AppSettings {
+  /// Values are checked by src/server/validators/settings.ts.
+  syncPlatforms       String[] @default(["youtube", "instagram"])
+  autoRetryEnabled    Boolean  @default(true)
+  retryAttempts       Int      @default(3)
+  defaultPlatform     String?
+  defaultPeriod       String   @default("30")
+  dateFormat          String   @default("MEDIUM")
+  thinAfterDays       Int?
   id                  String   @id @default("default")
   timezone            String   @default("Africa/Cairo")
   autoSyncEnabled     Boolean  @default(true)
