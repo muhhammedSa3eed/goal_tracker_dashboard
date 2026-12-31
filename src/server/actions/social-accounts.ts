@@ -7,7 +7,8 @@ import {
   updateSocialAccount,
   deleteSocialAccount,
   setSocialAccountActive,
-  recordFollowers,
+  recordCounts,
+  deleteManualEntry,
 } from "@/server/services/platforms";
 import { PLATFORM_SLUGS } from "@/server/validators/social-account";
 import type { ActionResult } from "@/lib/errors";
@@ -15,6 +16,7 @@ import type { ActionResult } from "@/lib/errors";
 function revalidatePlatforms() {
   for (const locale of ["ar", "en"] as const) {
     revalidatePath(`/${locale}`);
+    revalidatePath(`/${locale}/analytics`);
     revalidatePath(`/${locale}/platforms`);
     for (const slug of PLATFORM_SLUGS) {
       revalidatePath(`/${locale}/platforms/${slug}`);
@@ -49,11 +51,20 @@ export async function deleteSocialAccountAction(
   return result;
 }
 
-export async function recordFollowersAction(
+export async function deleteManualEntryAction(
   input: unknown
 ): Promise<ActionResult<{ id: string }>> {
   await requireSession();
-  const result = await recordFollowers(input);
+  const result = await deleteManualEntry(input);
+  if (result.ok) revalidatePlatforms();
+  return result;
+}
+
+export async function recordCountsAction(
+  input: unknown
+): Promise<ActionResult<{ id: string }>> {
+  await requireSession();
+  const result = await recordCounts(input);
   if (result.ok) revalidatePlatforms();
   return result;
 }

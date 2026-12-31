@@ -89,11 +89,24 @@ model Goal {
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
 
-  milestones  Milestone[]
-  achievement Achievement?
+  milestones      Milestone[]
+  achievement     Achievement?
+  progressEntries GoalProgressEntry[]
 
   @@index([platformId])
   @@index([status])
+}
+
+/// Dated history of a goal's value and the target it was measured against.
+model GoalProgressEntry {
+  id          String   @id @default(cuid())
+  goalId      String
+  goal        Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  value       Float
+  targetValue Float
+  recordedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([goalId, recordedAt])
 }
 
 model Milestone {

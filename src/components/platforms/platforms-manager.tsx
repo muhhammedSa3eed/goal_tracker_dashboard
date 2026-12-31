@@ -32,7 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { FollowersDialog } from "@/components/platforms/followers-dialog";
+import { CountsDialog } from "@/components/platforms/counts-dialog";
 import {
   createSocialAccountAction,
   deleteSocialAccountAction,
@@ -55,6 +55,13 @@ export type SerializedAccount = {
   followers: number | null;
   /** Latest count and the date it was recorded. */
   followersLabel: string | null;
+  /** Hand-entered counts, newest first. */
+  entries: {
+    id: string;
+    views: number | null;
+    label: string;
+    recordedLabel: string;
+  }[];
 };
 
 export type SerializedPlatform = {
@@ -180,10 +187,13 @@ export function PlatformsManager({
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [isDeleting, startDeleting] = React.useTransition();
 
-  const [followersTarget, setFollowersTarget] = React.useState<{
-    account: SerializedAccount;
-    slug: PlatformSlug;
-  } | null>(null);
+  const [countsTargetId, setCountsTargetId] = React.useState<string | null>(null);
+  // Looked up by id so the open dialog follows refreshed data.
+  const countsTarget = platforms
+    .flatMap(({ slug, accounts }) =>
+      accounts.map((account) => ({ slug, account }))
+    )
+    .find(({ account }) => account.id === countsTargetId);
 
   const [pendingStatusId, setPendingStatusId] = React.useState<string | null>(null);
   const [statusError, setStatusError] = React.useState<string | null>(null);
@@ -359,7 +369,12 @@ export function PlatformsManager({
                     {platform.accounts.map((account) => (
                       <li
                         key={account.id}
-                        className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                        className={`flex flex-col gap-2.5 px-3.5 py-3 ${
+                          // Side by side only where the card is full width.
+                          detailMode
+                            ? "sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                            : ""
+                        }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -407,14 +422,9 @@ export function PlatformsManager({
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={p.updateFollowers}
-                              title={p.updateFollowers}
-                              onClick={() =>
-                                setFollowersTarget({
-                                  account,
-                                  slug: platform.slug,
-                                })
-                              }
+                              aria-label={p.updateCounts}
+                              title={p.updateCounts}
+                              onClick={() => setCountsTargetId(account.id)}
                             >
                               <UsersIcon />
                             </Button>
@@ -472,13 +482,13 @@ export function PlatformsManager({
         })}
       </div>
 
-      {followersTarget ? (
-        <FollowersDialog
-          key={followersTarget.account.id}
-          account={followersTarget.account}
-          audienceName={p.audienceNames[followersTarget.slug]}
+      {countsTarget ? (
+        <CountsDialog
+          key={countsTarget.account.id}
+          account={countsTarget.account}
+          audienceName={p.audienceNames[countsTarget.slug]}
           p={p}
-          onClose={() => setFollowersTarget(null)}
+          onClose={() => setCountsTargetId(null)}
         />
       ) : null}
 

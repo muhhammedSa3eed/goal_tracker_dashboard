@@ -12,8 +12,25 @@ export function createFormatters(locale: Locale) {
     unit: "day",
     unitDisplay: "long",
   });
+  const compactFormatter = new Intl.NumberFormat(dateLocale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
+  const signedFormatter = new Intl.NumberFormat(dateLocale, {
+    signDisplay: "exceptZero",
+    maximumFractionDigits: 1,
+  });
+  const shortDateFormatter = new Intl.DateTimeFormat(dateLocale, {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+  });
   return {
     dateLocale,
+    compact: (value: number) => compactFormatter.format(value),
+    signed: (value: number) => signedFormatter.format(value),
+    /** Day and month of a calendar date (UTC midnight). */
+    shortDate: (day: number) => shortDateFormatter.format(day),
     number: (value: number) => numberFormatter.format(value),
     percent: (value: number) => `${numberFormatter.format(value)}%`,
     days: (count: number) => dayFormatter.format(count),

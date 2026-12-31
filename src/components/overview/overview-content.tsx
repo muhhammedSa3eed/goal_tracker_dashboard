@@ -12,6 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { FilterLinks } from "@/components/shared/filter-links";
 import { getOverview } from "@/server/services/overview";
 import { formatCalendarDate, formatInTimezone } from "@/lib/dates";
 import { createFormatters } from "@/lib/format";
@@ -129,25 +130,14 @@ export async function OverviewContent({
       .replace("{tracked}", number(tracked));
 
   const filter = (
-    <nav aria-label={o.filterLabel} className="flex flex-wrap gap-1.5">
-      {[null, ...PLATFORM_SLUGS].map((option) => (
-        <Button
-          key={option ?? "all"}
-          size="sm"
-          variant={option === platform ? "secondary" : "ghost"}
-          nativeButton={false}
-          render={
-            <Link
-              href={option ? `/${locale}?platform=${option}` : `/${locale}`}
-              aria-current={option === platform ? "true" : undefined}
-              scroll={false}
-            />
-          }
-        >
-          {option ? t.platforms.names[option] : t.goals.allPlatforms}
-        </Button>
-      ))}
-    </nav>
+    <FilterLinks
+      label={o.filterLabel}
+      options={[null, ...PLATFORM_SLUGS].map((option) => ({
+        label: option ? t.platforms.names[option] : t.goals.allPlatforms,
+        href: option ? `/${locale}?platform=${option}` : `/${locale}`,
+        isActive: option === platform,
+      }))}
+    />
   );
 
   if (

@@ -108,9 +108,9 @@
   --sidebar-ring: light-dark(oklch(0.8 0.16 80), oklch(0.83 0.16 80));
 
   /* Chart tokens (Phase 08): ultramarine, amber, teal, rose, violet. */
-  --chart-1: light-dark(oklch(0.55 0.2 266), oklch(0.7 0.15 263));
-  --chart-2: light-dark(oklch(0.76 0.16 75), oklch(0.82 0.15 80));
-  --chart-3: light-dark(oklch(0.62 0.12 190), oklch(0.75 0.12 190));
+  --chart-1: light-dark(oklch(0.55 0.2 266), oklch(0.68 0.15 263));
+  --chart-2: light-dark(oklch(0.76 0.16 75), oklch(0.7 0.14 75));
+  --chart-3: light-dark(oklch(0.62 0.12 190), oklch(0.66 0.11 190));
   --chart-4: light-dark(oklch(0.63 0.2 10), oklch(0.72 0.18 8));
   --chart-5: light-dark(oklch(0.6 0.16 305), oklch(0.72 0.15 305));
 

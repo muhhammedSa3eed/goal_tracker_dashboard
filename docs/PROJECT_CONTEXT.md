@@ -23,7 +23,7 @@ as a historical record so charts can be built from saved snapshots.
 
 ## Tech Stack
 
-### Installed (Phases 01–07)
+### Installed (Phases 01–08)
 
 | Technology | Version | Notes |
 | --- | --- | --- |
@@ -36,6 +36,7 @@ as a historical record so charts can be built from saved snapshots.
 | Better Auth | 1.7.32 | Login-only (sign-up disabled), SQLite auth store at `data/auth.db` |
 | PostgreSQL + Prisma | Prisma 7.10.1 | `@prisma/adapter-pg` + `pg`; migrations in `prisma/migrations/` |
 | Zod | 4.6.7 | Server-side input validation in `src/server/validators/` |
+| Recharts | 3.11.x | Charts on the Analytics page (Phase 08) |
 | ESLint | 10.x | Flat config, `eslint-config-next` core-web-vitals + typescript |
 | Node.js | ≥ 20.9 | Required by Next.js 16 (developed on Node 24) |
 
@@ -43,7 +44,6 @@ as a historical record so charts can be built from saved snapshots.
 
 | Technology | Purpose | Phase |
 | --- | --- | --- |
-| Recharts | Charts | 08 |
 | Node.js worker | Scheduled sync jobs | 10 |
 
 > Versions may be adjusted when a phase starts if there is a concrete technical
@@ -68,7 +68,8 @@ as a historical record so charts can be built from saved snapshots.
 | A13 | **Goals are global or platform-specific (D5), with manually entered `currentValue` (D2)** until snapshots exist in Phase 09. | Matches the existing nullable `Goal.platformId` and avoids fabricating progress before real metric data exists. |
 | A14 | **Calendar dates are stored as UTC midnight instants** and formatted in UTC (`parseCalendarDate` / `formatCalendarDate` in `src/lib/dates.ts`). | Entered goal dates never shift across app/server timezones. |
 | A15 | **Goal state is derived on read; completion is written.** Overdue / not started / progress come from pure rules in `src/lib/goal-tracking.ts`; reaching the target stores `COMPLETED` and one permanent `Achievement` per goal. | Time-based states never go stale, and history survives edits and deletion. |
-| A16 | **Follower counts are entered by hand until Phase 09**, as append-only `MetricSnapshot` rows marked `source: "manual"`. | The overview and Phase 08 charts get real, dated history without pretending a sync happened. |
+| A16 | **Follower counts are entered by hand until Phase 09**, as dated `MetricSnapshot` rows marked `source: "manual"`; since Phase 08 this includes total views, and wrong manual entries can be deleted. | The overview and Phase 08 charts get real, dated history without pretending a sync happened. |
+| A17 | **Charts read saved history only**: the last entry per day, change measured per account, and goal values recorded in `GoalProgressEntry` from Phase 08 on. | Corrections and new accounts never look like growth, and no history is invented. |
 
 ## Phase Status
 
@@ -81,7 +82,7 @@ as a historical record so charts can be built from saved snapshots.
 | 05 | Goals Management | Implemented — awaiting review |
 | 06 | Goals Tracking System | Implemented — awaiting review |
 | 07 | Dashboard Overview | Implemented — awaiting review |
-| 08 | Analytics & Charts | Not started |
+| 08 | Analytics & Charts | Implemented — awaiting review |
 | 09 | Social Media API Integration | Not started |
 | 10 | Automation & Sync Engine | Not started |
 | 11 | Settings & Preferences | Not started |
@@ -105,7 +106,7 @@ the related phase starts or earlier if the user decides.
 | --- | --- | --- |
 | D3 | Scope limited to Goals + Analytics, or content management too? | Phase 04/05 |
 | D4 | Local only or online deployment? | Phase 03 (DB hosting) / Phase 12 |
-| D6 | Which exact metrics are required per platform? | Phase 08/09 |
+| D6 | Which exact metrics are required per platform? (Followers and total views settled in Phase 08.) | Phase 09 |
 | D7 | How long are metric snapshots retained? | Phase 11 (retention setting) |
 | D8 | Is sync interval global or per account/platform? | Phase 10/11 |
 
@@ -132,7 +133,7 @@ These are placeholders for engineering only, not product decisions:
 - Login-only Better Auth flow: public sign-up disabled, owner account created
   via `npm run auth:create-user`, `src/proxy.ts` redirects unauthenticated page
   requests to `/{locale}/login`.
-- PostgreSQL + Prisma baseline (Phase 03): 8 entities, 3 migrations,
+- PostgreSQL + Prisma baseline (Phase 03): 9 entities, 4 migrations,
   `@prisma/adapter-pg` singleton, Zod validators, `ActionResult` error mapping,
   and UTC `TIMESTAMPTZ(3)` timestamps.
 - Platforms Management (Phase 04): `/ar/platforms` and `/en/platforms` plus
@@ -148,8 +149,9 @@ These are placeholders for engineering only, not product decisions:
 - Dashboard Overview (Phase 07): `/ar` and `/en` summarize audience, goals,
   deadlines, and achievements with a platform filter; follower counts are entered
   on the Platforms page.
-- Analytics and Settings still show honest "not built yet"
-  placeholders naming their phases. No mock data is shown.
+- Analytics & Charts (Phase 08): `/ar/analytics` and `/en/analytics` chart
+  audience, total views, and goal progress with period and platform filters.
+- Settings still shows an honest "not built yet" placeholder naming its phase. No mock data is shown.
 - `AGENTS.md` is generated by Next.js 16.5 and reminds agents to read
   `node_modules/next/dist/docs/` before writing Next.js code.
 
@@ -165,4 +167,5 @@ These are placeholders for engineering only, not product decisions:
 - `docs/phases/PHASE_05.md` — Phase 05 goals management checklist, decisions, and verification.
 - `docs/phases/PHASE_06.md` — Phase 06 goals tracking decisions, rules, and verification.
 - `docs/phases/PHASE_07.md` — Phase 07 overview decisions, widget rules, and verification.
+- `docs/phases/PHASE_08.md` — Phase 08 chart decisions, history rules, and verification.
 - `Content_Hub_Development_Roadmap (1).md` — original roadmap (source of truth).
