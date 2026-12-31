@@ -112,6 +112,7 @@ Issues found and fixed; the earlier 28-check run had not caught them:
 
 ## Notes / Open Items
 
+- Superseded by Phase 06: automatic completion, and Overdue instead of `MISSED`.
 - `Goal` history and status transitions (e.g. automatic `MISSED`) belong to
   Phase 06; Phase 05 only stores the status the user selects.
 - `unit` is derived internally from `category` and is not yet user-editable.

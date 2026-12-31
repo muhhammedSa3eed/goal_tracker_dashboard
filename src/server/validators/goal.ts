@@ -17,7 +17,7 @@ export const goalCategorySchema = z.enum(GOAL_CATEGORIES);
 export const GOAL_STATUSES = ["ACTIVE", "COMPLETED", "PAUSED", "MISSED"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
-/** MISSED is a derived tracking outcome (Phase 06), not manually selectable. */
+/** MISSED is never written: overdue is derived on read (src/lib/goal-tracking.ts). */
 export const GOAL_SELECTABLE_STATUSES = ["ACTIVE", "PAUSED", "COMPLETED"] as const;
 export const goalSelectableStatusSchema = z.enum(GOAL_SELECTABLE_STATUSES);
 
@@ -75,6 +75,31 @@ export const goalInputSchema = z
 
 export const goalUpdateSchema = goalInputSchema.extend({ id: idSchema });
 export const goalDeleteSchema = z.object({ id: idSchema });
+
+export const goalProgressSchema = z.object({
+  id: idSchema,
+  currentValue: z.preprocess(
+    numberFromFormInput,
+    z.number().finite().min(0).max(MAX_AMOUNT)
+  ),
+});
+
+const milestoneFields = {
+  title: z.string().trim().min(1, "Title is required").max(120),
+  targetValue: z.preprocess(
+    numberFromFormInput,
+    z.number().finite().positive().max(MAX_AMOUNT)
+  ),
+};
+export const milestoneInputSchema = z.object({
+  goalId: idSchema,
+  ...milestoneFields,
+});
+export const milestoneUpdateSchema = z.object({
+  id: idSchema,
+  ...milestoneFields,
+});
+export const milestoneDeleteSchema = z.object({ id: idSchema });
 
 export type GoalInput = z.infer<typeof goalInputSchema>;
 export type GoalUpdate = z.infer<typeof goalUpdateSchema>;

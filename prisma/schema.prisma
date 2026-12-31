@@ -89,8 +89,8 @@ model Goal {
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
 
-  milestones   Milestone[]
-  achievements Achievement[]
+  milestones  Milestone[]
+  achievement Achievement?
 
   @@index([platformId])
   @@index([status])
@@ -126,18 +126,20 @@ model MetricSnapshot {
 }
 
 model Achievement {
-  id          String    @id @default(cuid())
-  platformId  String?
-  platform    Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
-  goalId      String?
-  goal        Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
-  title       String
-  description String?
-  unlockedAt  DateTime  @default(now()) @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  id           String    @id @default(cuid())
+  platformId   String?
+  platform     Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  /// Unique: at most one achievement per goal (null once the goal is deleted).
+  goalId       String?   @unique
+  goal         Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  title        String
+  description  String?
+  unlockedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  /// Days from the goal's start date to its completion.
+  durationDays Int?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([platformId])
-  @@index([goalId])
 }
 
 model SyncLog {

@@ -172,8 +172,9 @@
 ## 6. Database Schema (Phase 03)
 
 Migrations: `prisma/migrations/20261230080657_init` (enums, tables, indexes,
-foreign keys) and `20261230100000_utc_timestamps` (all `DateTime` columns →
-`TIMESTAMPTZ(3)`).
+foreign keys), `20261230100000_utc_timestamps` (all `DateTime` columns →
+`TIMESTAMPTZ(3)`), and `20261231120000_goal_tracking` (achievement duration and
+uniqueness).
 
 | Entity | Key fields & constraints |
 | --- | --- |
@@ -182,7 +183,7 @@ foreign keys) and `20261230100000_utc_timestamps` (all `DateTime` columns →
 | `Goal` | nullable `platformId` (`SetNull`), `category`, `targetValue`, `currentValue`, `unit`, `startDate`, `deadline`, `status`, `completedAt?` |
 | `Milestone` | `goalId` FK (`Cascade`), `title`, `targetValue`, `isReached`, `reachedAt?` |
 | `MetricSnapshot` | `socialAccountId` FK (`Cascade`), `recordedAt`, nullable `followers`, `views`, `postsCount`, `engagementRate`, `rawPayload`; index `[socialAccountId, recordedAt]` |
-| `Achievement` | nullable `platformId`/`goalId` (`SetNull`), `title`, `description?`, `unlockedAt` |
+| `Achievement` | nullable `platformId`/`goalId` (`SetNull`), unique `goalId`, `title`, `description?`, `unlockedAt`, `durationDays?` |
 | `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `message?`, `startedAt`, `finishedAt?` |
 | `AppSettings` | singleton `id = "default"`, `timezone`, `autoSyncEnabled`, `syncIntervalMinutes` |
 
@@ -194,5 +195,7 @@ slashes removed.
 Phase 05 goal rules: `platformId` is `null` for global goals or a platform FK
 for scoped goals; `targetValue > 0`, `currentValue >= 0` (manually entered),
 `0–100` for `ENGAGEMENT` percentages, `startDate <= deadline`; `completedAt` is
-set/cleared with the `COMPLETED` status (`MISSED` is reserved for Phase 06
-tracking).
+set/cleared with the `COMPLETED` status.
+
+Phase 06 tracking rules live in `src/lib/goal-tracking.ts` and are listed in
+`docs/phases/PHASE_06.md`. `MISSED` is never written; overdue is derived.
