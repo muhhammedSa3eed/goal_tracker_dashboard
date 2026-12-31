@@ -1,7 +1,10 @@
 import { connection } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PlatformsManager, type SerializedPlatform } from "@/components/platforms/platforms-manager";
-import { getPlatformsWithAccounts } from "@/server/services/platforms";
+import {
+  getManualEntries,
+  getPlatformsWithAccounts,
+} from "@/server/services/platforms";
 import { getAppTimezone } from "@/server/services/settings";
 import { formatInTimezone } from "@/lib/dates";
 import { createFormatters } from "@/lib/format";
@@ -23,10 +26,11 @@ export async function PlatformsContent({
   await connection();
   const t = getDictionary(locale);
 
-  let platforms, timeZone: string;
+  let platforms, entries, timeZone: string;
   try {
-    [platforms, timeZone] = await Promise.all([
+    [platforms, entries, timeZone] = await Promise.all([
       getPlatformsWithAccounts(),
+      getManualEntries(),
       getAppTimezone(),
     ]);
   } catch {
@@ -55,6 +59,21 @@ export async function PlatformsContent({
           ? formatInTimezone(account.lastSyncedAt, dateLocale, timeZone)
           : null,
         followers: account.latestFollowers?.followers ?? null,
+        entries: (entries.get(account.id) ?? []).map((entry) => ({
+          id: entry.id,
+          views: entry.views,
+          label: [
+            entry.followers === null
+              ? null
+              : `${t.platforms.audienceNames[platform.slug as PlatformSlug]}: ${number(entry.followers)}`,
+            entry.views === null
+              ? null
+              : `${t.platforms.totalViews}: ${number(entry.views)}`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          recordedLabel: formatInTimezone(entry.recordedAt, dateLocale, timeZone),
+        })),
         followersLabel: account.latestFollowers
           ? `${number(account.latestFollowers.followers)} · ${formatInTimezone(account.latestFollowers.recordedAt, dateLocale, timeZone)}`
           : null,

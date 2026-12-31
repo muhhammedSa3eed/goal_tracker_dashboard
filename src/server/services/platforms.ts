@@ -8,7 +8,8 @@ import {
   socialAccountUpdateSchema,
   socialAccountDeleteSchema,
   socialAccountActiveSchema,
-  followersInputSchema,
+  countsInputSchema,
+  manualEntryDeleteSchema,
   type SocialAccountInput,
   type SocialAccountUpdate,
   type SocialAccountActive,
@@ -226,15 +227,34 @@ export async function setSocialAccountActive(
   }
 }
 
+const MANUAL_ENTRY = { path: ["source"], equals: "manual" };
+const MANUAL_ENTRIES_LIMIT = 50;
+
+/** The newest hand-entered counts of every account, by account id. */
+export async function getManualEntries() {
+  const accounts = await prisma.socialAccount.findMany({
+    select: {
+      id: true,
+      snapshots: {
+        where: { rawPayload: MANUAL_ENTRY },
+        orderBy: { recordedAt: "desc" },
+        take: MANUAL_ENTRIES_LIMIT,
+        select: { id: true, followers: true, views: true, recordedAt: true },
+      },
+    },
+  });
+  return new Map(accounts.map((account) => [account.id, account.snapshots]));
+}
+
 /**
- * Record a manually entered follower count. Always adds a dated snapshot and
- * never overwrites one, and does not touch sync status: nothing was synced.
+ * Record manually entered counts. Always adds a dated snapshot and never
+ * overwrites one, and does not touch sync status: nothing was synced.
  */
-export async function recordFollowers(
+export async function recordCounts(
   raw: unknown
 ): Promise<ActionResult<{ id: string }>> {
   try {
-    const input = followersInputSchema.parse(raw);
+    const input = countsInputSchema.parse(raw);
     const account = await prisma.socialAccount.findUnique({
       where: { id: input.accountId },
       select: { id: true },
@@ -246,11 +266,30 @@ export async function recordFollowers(
       data: {
         socialAccountId: account.id,
         followers: input.followers,
+        views: input.views,
         rawPayload: { source: "manual" },
       },
       select: { id: true },
     });
     return { ok: true, data: snapshot };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+/** Delete a hand-entered count. Synced history can never be deleted here. */
+export async function deleteManualEntry(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const { id } = manualEntryDeleteSchema.parse(raw);
+    const { count } = await prisma.metricSnapshot.deleteMany({
+      where: { id, rawPayload: MANUAL_ENTRY },
+    });
+    if (count === 0) {
+      throw new AppError("NOT_FOUND", "The requested record was not found.", 404);
+    }
+    return { ok: true, data: { id } };
   } catch (error) {
     return toActionError(error);
   }

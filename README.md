@@ -6,9 +6,9 @@ goals, charts, and reports.
 
 > **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
 > 04 (Platforms Management), 05 (Goals Management), 06 (Goals Tracking),
-> and 07 (Dashboard Overview) implemented and awaiting review. Platform accounts,
-> follower counts, and goals are stored in PostgreSQL; Analytics and Settings
-> remain honest placeholders. No sample or mock data is shown anywhere.
+> 07 (Dashboard Overview), and 08 (Analytics & Charts) implemented and awaiting
+> review. Platform accounts, counts, and goals are stored in PostgreSQL; Settings
+> remains an honest placeholder. No sample or mock data is shown anywhere.
 
 ## Tech Stack
 
@@ -94,7 +94,7 @@ More detail: [docs/architecture/SYSTEM_DESIGN.md](docs/architecture/SYSTEM_DESIG
 | `/ar/platforms`, `/en/platforms` | Platforms | Real accounts for YouTube / Instagram / TikTok: add, edit, pause/resume, delete with confirmation; manual/unconnected status |
 | `/ar/platforms/{youtube,instagram,tiktok}`, `/en/...` | Platform detail | Same management controls scoped to one platform |
 | `/ar/goals`, `/en/goals` | Goals | Goals management and tracking (Phases 05–06) |
-| `/ar/analytics`, `/en/analytics` | Analytics | Placeholder (Phase 08) |
+| `/ar/analytics`, `/en/analytics` | Analytics | Audience, views, and goal progress charts (Phase 08) |
 | `/ar/settings`, `/en/settings` | Settings | Placeholder (Phase 11) |
 | `/ar/login`, `/en/login` | Sign in | Login-only Better Auth form (no public sign-up) |
 

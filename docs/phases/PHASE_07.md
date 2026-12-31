@@ -39,7 +39,8 @@ Pure rules: `src/lib/overview.ts`. Reads: `src/server/services/overview.ts`.
   says so.
 - Manual counts are stored with `rawPayload: { "source": "manual" }`. They never
   change `lastSyncedAt` or the connection status.
-- Snapshots are append-only: a mistyped count is corrected by saving again, and
+- (Phase 07 behavior; Phase 08 added deletion and the last-entry-of-day rule.)
+  Snapshots are append-only: a mistyped count is corrected by saving again, and
   the wrong entry stays in the history. **Phase 08 must decide how charts treat
   several entries on one day** (for example, use the last one).
 - Follower counts do not update goal values; those stay manual until Phase 09.

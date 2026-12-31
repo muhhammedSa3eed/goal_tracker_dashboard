@@ -112,8 +112,8 @@ function resolveCompletedAt(
 }
 
 /**
- * Bring milestones and the achievement in line with a goal that was just
- * written. Runs in the same transaction as every goal write.
+ * Bring milestones, the achievement, and the value history in line with a goal
+ * that was just written. Runs in the same transaction as every goal write.
  */
 async function syncTracking(tx: Tx, goalId: string, timeZone: string, now: Date) {
   const goal = await tx.goal.findUniqueOrThrow({ where: { id: goalId } });
@@ -126,6 +126,24 @@ async function syncTracking(tx: Tx, goalId: string, timeZone: string, now: Date)
     where: { goalId, isReached: true, targetValue: { gt: goal.currentValue } },
     data: { isReached: false, reachedAt: null },
   });
+
+  const lastEntry = await tx.goalProgressEntry.findFirst({
+    where: { goalId },
+    orderBy: { recordedAt: "desc" },
+  });
+  if (
+    lastEntry?.value !== goal.currentValue ||
+    lastEntry.targetValue !== goal.targetValue
+  ) {
+    await tx.goalProgressEntry.create({
+      data: {
+        goalId,
+        value: goal.currentValue,
+        targetValue: goal.targetValue,
+        recordedAt: now,
+      },
+    });
+  }
 
   if (goal.status === "COMPLETED" && goal.completedAt) {
     const completedOn = calendarDateInTimezone(goal.completedAt, timeZone);

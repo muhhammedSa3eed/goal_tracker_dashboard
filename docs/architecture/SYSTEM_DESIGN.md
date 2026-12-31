@@ -57,7 +57,7 @@
 | Path | Responsibility |
 | --- | --- |
 | `src/app/` | Routing, layouts, pages, loading/error/not-found UI, Route Handlers, Server Actions |
-| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (overview, `platforms/` + `[slug]/`, `goals/` real; analytics and settings placeholders) and their loading skeleton |
+| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (overview, `platforms/` + `[slug]/`, `goals/`, `analytics/` real; settings a placeholder) and their loading skeleton |
 | `src/proxy.ts` | Next 16 request proxy: locale redirects + Better Auth session guard for localized pages (Phases 02, auth, 04) |
 | `src/i18n/` | Locale config (`ar`, `en`, direction), typed dictionaries, server-side dictionary loader |
 | `src/components/ui/` | shadcn/ui primitives (source-owned), RTL-ready |
@@ -66,6 +66,7 @@
 | `src/components/platforms/` | Platforms UI: manager (client), streamed data region + skeleton (server) (Phase 04) |
 | `src/components/goals/` | Goals UI: manager + client-side filters, streamed data region + skeleton (server) (Phase 05) |
 | `src/components/overview/` | Overview UI: streamed, server-rendered data region + skeleton (Phase 07) |
+| `src/components/analytics/` | Analytics UI: server data region, Recharts client charts, number tables (Phase 08) |
 | `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
 | `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`), `validations/common.ts` |
 | `src/server/actions/` | Session-checked Server Actions (`session.ts` guard; `social-accounts.ts`, `goals.ts`) |
@@ -105,7 +106,8 @@
   `theme`, default `system`), follows OS changes live, applies the class in a
   layout effect, and syncs across tabs. No inline script is rendered (React 19
   dev flags `<script>` in the root layout); first paint follows the OS.
-- `--chart-1..5` are defined for Phase 08; no charts exist yet.
+- `--chart-1..3` are the fixed YouTube / Instagram / TikTok chart colors;
+  `--chart-4..5` are unused.
 
 ### States & Conventions
 
@@ -116,8 +118,8 @@
 - Not found: `[locale]/not-found.tsx` plus the `[...notFound]` catch-all that
   calls `notFound()` with `instant = false`, returning real HTTP 404 responses
   with the localized UI inside the shell.
-- Placeholders: Analytics and Settings render `PlaceholderPage` with a phase
-  badge and no fake data. Overview, Platforms, and Goals render real
+- Placeholders: Settings renders `PlaceholderPage` with a phase badge and no fake
+  data. Overview, Platforms, Goals, and Analytics render real
   PostgreSQL data behind `<Suspense>` boundaries.
 - RTL: shadcn primitives were patched to logical utilities (`ps/pe/ms/me`,
   `start/end`, `border-s`, `rtl:rotate-180`); `SidebarProvider` takes `dir`,
@@ -137,7 +139,8 @@
 3. **Sync (planned, Phases 09–10):** worker scheduler reads `AppSettings`,
    selects due accounts, calls official platform APIs, and appends
    `MetricSnapshot` + `SyncLog` rows.
-4. **History:** snapshots are append-only; a newer measurement never overwrites
+4. **History:** synced snapshots are append-only (only hand-entered ones can be
+   deleted, by the owner); a newer measurement never overwrites
    older ones, and a failed sync never deletes the last successful data.
 5. **Rendering (planned, Phases 07–08):** pages read aggregated data through
    services; charts and goal progress derive from stored snapshots and goals.
@@ -174,8 +177,8 @@
 
 Migrations: `prisma/migrations/20261230080657_init` (enums, tables, indexes,
 foreign keys), `20261230100000_utc_timestamps` (all `DateTime` columns →
-`TIMESTAMPTZ(3)`), and `20261231120000_goal_tracking` (achievement duration and
-uniqueness).
+`TIMESTAMPTZ(3)`), `20261231120000_goal_tracking` (achievement duration and
+uniqueness), and `20261231180000_goal_history` (goal value history).
 
 | Entity | Key fields & constraints |
 | --- | --- |
@@ -183,6 +186,7 @@ uniqueness).
 | `SocialAccount` | `platformId` FK, `displayName`, `handle`, `url`, `externalAccountId?`, `connectionStatus` (`DISCONNECTED` default, `MANUAL` for UI-created accounts), `isActive`, `lastSyncedAt?`; unique `[platformId, handle]` |
 | `Goal` | nullable `platformId` (`SetNull`), `category`, `targetValue`, `currentValue`, `unit`, `startDate`, `deadline`, `status`, `completedAt?` |
 | `Milestone` | `goalId` FK (`Cascade`), `title`, `targetValue`, `isReached`, `reachedAt?` |
+| `GoalProgressEntry` | `goalId` FK (`Cascade`), `value`, `targetValue`, `recordedAt`; index `[goalId, recordedAt]` |
 | `MetricSnapshot` | `socialAccountId` FK (`Cascade`), `recordedAt`, nullable `followers`, `views`, `postsCount`, `engagementRate`, `rawPayload`; index `[socialAccountId, recordedAt]` |
 | `Achievement` | nullable `platformId`/`goalId` (`SetNull`), unique `goalId`, `title`, `description?`, `unlockedAt`, `durationDays?` |
 | `SyncLog` | `socialAccountId` FK (`Cascade`), `status`, `message?`, `startedAt`, `finishedAt?` |
