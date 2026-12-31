@@ -9,7 +9,7 @@ awaiting review
 | Question | Decision |
 | --- | --- |
 | One schedule or one per account? (D8) | One shared interval for all connected accounts. Single accounts can be paused. |
-| How often? | Every 6 hours by default, never under 1 hour. Editable in Phase 11. |
+| How often? | Every 6 hours by default, never under 1 hour. Editable in Settings since Phase 11. |
 | How is it switched on? | On by default; it happens while the worker runs. |
 
 ## Running It
@@ -85,5 +85,5 @@ cannot send Ctrl+C to a background test process.
 
 ## Out of Scope
 
-- Settings controls, chosen platforms, retry options, and quiet hours (Phase 11).
+- Settings controls, chosen platforms, and retry options (added in Phase 11).
 - Starting the worker automatically with the computer.

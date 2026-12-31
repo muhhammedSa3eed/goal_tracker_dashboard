@@ -7,15 +7,14 @@ import {
 } from "@/components/goals/goals-manager";
 import { getGoals } from "@/server/services/goals";
 import { getAudienceTotals } from "@/server/services/platforms";
-import { getAppTimezone } from "@/server/services/settings";
+import { getSettings } from "@/server/services/settings";
 import {
   calendarDateInTimezone,
   trackGoal,
   GOAL_TRACKING_STATES,
   type GoalTracking,
 } from "@/lib/goal-tracking";
-import { formatCalendarDate, formatInTimezone } from "@/lib/dates";
-import { createFormatters } from "@/lib/format";
+import { createDateFormatters, createFormatters } from "@/lib/format";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
 import {
@@ -77,12 +76,12 @@ export async function GoalsContent({
   const focusGoalId = typeof params.goal === "string" ? params.goal : null;
   const t = getDictionary(locale);
 
-  let goals, totals, timeZone: string;
+  let goals, totals, settings;
   try {
-    [goals, totals, timeZone] = await Promise.all([
+    [goals, totals, settings] = await Promise.all([
       getGoals(),
       getAudienceTotals(),
-      getAppTimezone(),
+      getSettings(),
     ]);
   } catch {
     return (
@@ -92,7 +91,9 @@ export async function GoalsContent({
     );
   }
 
-  const { dateLocale, number, percent, days } = createFormatters(locale);
+  const { number, percent, days } = createFormatters(locale);
+  const { calendarDate, date } = createDateFormatters(locale, settings);
+  const timeZone = settings.timezone;
   const today = calendarDateInTimezone(new Date(), timeZone);
 
   const serialized: SerializedGoal[] = goals.map((goal) => {
@@ -111,8 +112,8 @@ export async function GoalsContent({
       deadline: goal.deadline.toISOString().slice(0, 10),
       targetDisplay: amount(goal.targetValue),
       currentDisplay: amount(goal.currentValue),
-      startDateLabel: formatCalendarDate(goal.startDate, dateLocale),
-      deadlineLabel: formatCalendarDate(goal.deadline, dateLocale),
+      startDateLabel: calendarDate(goal.startDate),
+      deadlineLabel: calendarDate(goal.deadline),
       autoUpdate: goal.autoUpdate,
       status: goal.status as GoalStatus,
       state: tracking.state,
@@ -126,12 +127,12 @@ export async function GoalsContent({
         targetDisplay: amount(milestone.targetValue),
         isReached: milestone.isReached,
         reachedAtLabel: milestone.reachedAt
-          ? formatInTimezone(milestone.reachedAt, dateLocale, timeZone)
+          ? date(milestone.reachedAt)
           : null,
       })),
       achievementLabel: achievement
         ? [
-            `${t.goals.achievedOn}: ${formatInTimezone(achievement.unlockedAt, dateLocale, timeZone)}`,
+            `${t.goals.achievedOn}: ${date(achievement.unlockedAt)}`,
             achievement.durationDays === null
               ? null
               : achievement.durationDays === 0
@@ -142,7 +143,7 @@ export async function GoalsContent({
             .join(" · ")
         : null,
       completedAtLabel: goal.completedAt
-        ? formatInTimezone(goal.completedAt, dateLocale, timeZone)
+        ? date(goal.completedAt)
         : null,
     };
   });

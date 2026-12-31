@@ -1,7 +1,7 @@
 import { prisma } from "@/server/db/prisma";
 import { RATE_LIMIT_PAUSE_MINUTES } from "@/lib/sync-schedule";
 import { runScheduledSync } from "@/server/services/connections";
-import { getSyncSettings } from "@/server/services/settings";
+import { getSettings } from "@/server/services/settings";
 
 /** The worker's side of automatic sync. */
 
@@ -35,12 +35,17 @@ export async function runDueSyncs(
   shouldStop: () => boolean = () => false
 ): Promise<SyncRunSummary> {
   const summary: SyncRunSummary = { synced: 0, failures: {} };
-  if (!(await getSyncSettings()).isEnabled) return summary;
+  const { autoSyncEnabled, syncPlatforms } = await getSettings();
+  if (!autoSyncEnabled) return summary;
 
   const due = await prisma.platformConnection.findMany({
     where: {
       nextSyncAt: { lte: new Date() },
-      socialAccount: { isActive: true, connectionStatus: "CONNECTED" },
+      socialAccount: {
+        isActive: true,
+        connectionStatus: "CONNECTED",
+        platform: { slug: { in: syncPlatforms } },
+      },
     },
     orderBy: { nextSyncAt: "asc" },
     select: {

@@ -4,12 +4,10 @@ A personal dashboard for tracking social media performance and goals across
 **YouTube**, **Instagram**, and **TikTok** — audience growth, views, measurable
 goals, charts, and reports.
 
-> **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
-> 04 (Platforms Management), 05 (Goals Management), 06 (Goals Tracking),
-> 07 (Dashboard Overview), 08 (Analytics & Charts), 09 (API Integration), and
-> 10 (Sync Engine) implemented and awaiting review; 09–10 are not yet verified with live accounts (see
-> `docs/PLATFORM_SETUP.md`). Platform accounts, counts, and goals are stored in PostgreSQL; Settings
-> remains an honest placeholder. No sample or mock data is shown anywhere.
+> **Status:** Phases 01–02 accepted; Phases 03–11 implemented and awaiting review.
+> Connecting YouTube and Instagram (09) and automatic sync (10) are not yet
+> verified with live accounts (see `docs/PLATFORM_SETUP.md`). No sample or mock data
+> is shown anywhere.
 
 ## Tech Stack
 
@@ -88,6 +86,23 @@ git-ignored and must never be committed; `.env.example` documents every key.
 
 More detail: [docs/architecture/SYSTEM_DESIGN.md](docs/architecture/SYSTEM_DESIGN.md).
 
+## Backups
+
+The export in Settings is a readable copy, not a backup. To back up everything:
+
+```powershell
+pg_dump --format=custom --file=content_hub.dump "<your DATABASE_URL without ?schema=public>"
+```
+
+Restore into an empty database with `pg_restore --dbname="<database URL>" content_hub.dump`.
+`pg_dump` comes with PostgreSQL; on Windows, run it from PostgreSQL's `bin` folder if
+the command is not found.
+
+Then stop the app and copy the whole `data` folder (your login; recent changes can sit
+in `auth.db-wal`, not only in `auth.db`) and `.env.local`. Without the same
+`TOKEN_ENCRYPTION_KEY`, connected accounts must be connected again. These files hold
+private data, so store them safely.
+
 ## Routes & Interface
 
 | Route | Section | Current content |
@@ -97,7 +112,7 @@ More detail: [docs/architecture/SYSTEM_DESIGN.md](docs/architecture/SYSTEM_DESIG
 | `/ar/platforms/{youtube,instagram,tiktok}`, `/en/...` | Platform detail | Same management controls scoped to one platform |
 | `/ar/goals`, `/en/goals` | Goals | Goals management and tracking (Phases 05–06) |
 | `/ar/analytics`, `/en/analytics` | Analytics | Audience, views, and goal progress charts (Phase 08) |
-| `/ar/settings`, `/en/settings` | Settings | Placeholder (Phase 11) |
+| `/ar/settings`, `/en/settings` | Settings | Sync, accounts, dashboard preferences, export (Phase 11) |
 | `/ar/login`, `/en/login` | Sign in | Login-only Better Auth form (no public sign-up) |
 
 - **Layout:** collapsible sidebar (icon rail on desktop, sheet on mobile; right
@@ -125,7 +140,7 @@ src/
 ├── components/
 │   ├── ui/               # shadcn/ui primitives (generated, owned by this repo)
 │   ├── layout/           # App shell: sidebar, header, switchers, theme provider
-│   ├── shared/           # Reusable app components (SignalMark, placeholders…)
+│   ├── shared/           # Reusable app components (SignalMark, filters…)
 │   └── platforms/        # Platforms manager, streamed data region, skeleton
 ├── hooks/                # Client-side React hooks (use-mobile, use-mounted)
 ├── i18n/                 # Locale config, typed dictionaries, dictionary loader

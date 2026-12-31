@@ -45,7 +45,6 @@ export async function getOverview(platformSlug: PlatformSlug | null) {
   const today = calendarDateInTimezone(new Date(), timeZone);
 
   return {
-    timeZone,
     accountsCount: platforms.reduce((sum, p) => sum + p.accounts.length, 0),
     audience: {
       ...summarizeAudience(platforms.flatMap((platform) => platform.accounts)),

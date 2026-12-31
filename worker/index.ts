@@ -1,5 +1,6 @@
 import { WORKER_CHECK_MS } from "@/lib/sync-schedule";
 import { prisma } from "@/server/db/prisma";
+import { thinOldEntries } from "@/server/services/retention";
 import { recordWorkerCheck, runDueSyncs } from "@/server/services/sync-scheduler";
 
 /**
@@ -8,7 +9,10 @@ import { recordWorkerCheck, runDueSyncs } from "@/server/services/sync-scheduler
  * not mean calling the platforms every minute: only due accounts are synced.
  */
 
+const THIN_EVERY_MS = 24 * 60 * 60_000;
+
 let isStopping = false;
+let lastThinnedAt = 0;
 let wake = () => {};
 
 function log(message: string) {
@@ -21,6 +25,12 @@ async function check() {
   const failed = Object.entries(failures).map(([kind, n]) => `${kind} ×${n}`);
   if (synced > 0 || failed.length > 0) {
     log(`Synced: ${synced}. Failed: ${failed.join(", ") || "none"}.`);
+  }
+  // Once a day, and when the worker starts; does nothing unless chosen.
+  if (!isStopping && Date.now() - lastThinnedAt >= THIN_EVERY_MS) {
+    const removed = await thinOldEntries();
+    lastThinnedAt = Date.now();
+    if (removed > 0) log(`Thinned old synced entries: ${removed} removed.`);
   }
 }
 

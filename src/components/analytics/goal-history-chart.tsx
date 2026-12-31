@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChartTable } from "@/components/analytics/chart-table";
 import { TimeChart } from "@/components/analytics/time-chart";
+import type { DateFormat } from "@/lib/dates";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 
@@ -19,11 +20,13 @@ export function GoalHistoryChart({
   goals,
   end,
   locale,
+  dateFormat,
   a,
 }: {
   goals: GoalHistoryItem[];
   end: number;
   locale: Locale;
+  dateFormat: DateFormat;
   a: Dictionary["analytics"];
 }) {
   const selectId = React.useId();
@@ -68,6 +71,7 @@ export function GoalHistoryChart({
         end={end}
         locale={locale}
         carriedLabel={a.carried}
+        dateFormat={dateFormat}
         isPercent
       />
       <ChartTable

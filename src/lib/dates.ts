@@ -1,5 +1,9 @@
 export const DEFAULT_TIMEZONE = "Africa/Cairo";
 
+/** 31 Dec 2026, 31/12/2026, or 2026-12-31 (Phase 11). */
+export const DATE_FORMATS = ["MEDIUM", "DMY", "YMD"] as const;
+export type DateFormat = (typeof DATE_FORMATS)[number];
+
 /**
  * Parse a date input (ISO string or Date) into a UTC Date object.
  * Throws if invalid.
@@ -12,37 +16,51 @@ export function toUtcDate(input: Date | string): Date {
   return date;
 }
 
-/**
- * Format a Date for display in the configured timezone.
- */
-export function formatInTimezone(
-  date: Date | string,
-  locale: string = "en",
-  timeZone: string = DEFAULT_TIMEZONE
+/** Format the date of an instant in a timezone. */
+export function formatDate(
+  date: Date,
+  locale: string,
+  timeZone: string,
+  format: DateFormat
 ): string {
-  const d = toUtcDate(date);
-  return new Intl.DateTimeFormat(locale, {
+  if (format === "MEDIUM") {
+    return new Intl.DateTimeFormat(locale, {
+      timeZone,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(date);
+  }
+  const parts = new Intl.DateTimeFormat(locale, {
     timeZone,
     year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(d);
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type: "year" | "month" | "day") =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  const text =
+    format === "DMY"
+      ? `${get("day")}/${get("month")}/${get("year")}`
+      : `${get("year")}-${get("month")}-${get("day")}`;
+  // Isolated left-to-right, so Arabic text around it cannot reorder the parts.
+  return `\u2066${text}\u2069`;
 }
 
-/** Date and time of an instant in the configured timezone. */
+/** Format the date and time of an instant in a timezone. */
 export function formatDateTime(
   date: Date,
   locale: string,
-  timeZone: string
+  timeZone: string,
+  format: DateFormat
 ): string {
-  return new Intl.DateTimeFormat(locale, {
+  const time = new Intl.DateTimeFormat(locale, {
     timeZone,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
+  const separator = locale.startsWith("ar") ? "، " : ", ";
+  return `${formatDate(date, locale, timeZone, format)}${separator}${time}`;
 }
 
 /**
@@ -74,18 +92,4 @@ export function parseCalendarDate(value: string): Date {
     throw new Error("Invalid calendar date.");
   }
   return date;
-}
-
-/** Format a stored calendar date (UTC midnight) without date shifting. */
-export function formatCalendarDate(
-  date: Date | string,
-  locale: string = "en"
-): string {
-  const d = toUtcDate(date);
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(d);
 }
