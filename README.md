@@ -4,9 +4,9 @@ A personal dashboard for tracking social media performance and goals across
 **YouTube**, **Instagram**, and **TikTok** — audience growth, views, measurable
 goals, charts, and reports.
 
-> **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture)
-> and 04 (Platforms Management) implemented and awaiting review. Platform
-> accounts can be managed against a real PostgreSQL database; Overview, Goals,
+> **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
+> 04 (Platforms Management), and 05 (Goals Management) implemented and awaiting
+> review. Platform accounts and goals are stored in PostgreSQL; Overview,
 > Analytics, and Settings remain honest placeholders. No sample or mock data is
 > shown anywhere.
 

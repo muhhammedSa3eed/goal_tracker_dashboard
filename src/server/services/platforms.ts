@@ -41,7 +41,7 @@ export type PlatformWithAccounts = {
  * Ensure the three fixed platform rows exist. Safe to call on every read:
  * `update: {}` never overwrites existing rows.
  */
-async function ensurePlatforms() {
+export async function ensurePlatforms() {
   await Promise.all(
     SUPPORTED_PLATFORMS.map((platform) =>
       prisma.platform.upsert({

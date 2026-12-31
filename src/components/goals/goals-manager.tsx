@@ -1,0 +1,768 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import {
+  GlobeIcon,
+  InfoIcon,
+  PencilIcon,
+  PlusIcon,
+  TargetIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  createGoalAction,
+  deleteGoalAction,
+  updateGoalAction,
+} from "@/server/actions/goals";
+import type { ActionResult } from "@/lib/errors";
+import type { Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
+import {
+  GOAL_CATEGORIES,
+  GOAL_SELECTABLE_STATUSES,
+  GOAL_STATUSES,
+  type GoalCategory,
+  type GoalStatus,
+} from "@/server/validators/goal";
+import { PLATFORM_SLUGS, type PlatformSlug } from "@/server/validators/social-account";
+
+export type SerializedGoal = {
+  id: string;
+  title: string;
+  platformSlug: PlatformSlug | null;
+  category: GoalCategory;
+  targetValue: number;
+  currentValue: number;
+  startDate: string;
+  deadline: string;
+  targetDisplay: string;
+  currentDisplay: string;
+  startDateLabel: string;
+  deadlineLabel: string;
+  status: GoalStatus;
+  completedAtLabel: string | null;
+};
+
+type SelectableStatus = (typeof GOAL_SELECTABLE_STATUSES)[number];
+type FormValues = {
+  title: string;
+  platformSlug: "" | PlatformSlug;
+  category: GoalCategory;
+  targetValue: string;
+  currentValue: string;
+  startDate: string;
+  deadline: string;
+  status: SelectableStatus;
+};
+type FormState = { open: boolean; goal: SerializedGoal | null };
+type FieldErrors = Partial<Record<keyof FormValues, string>>;
+type Filters = {
+  platform: "ALL" | "GLOBAL" | PlatformSlug;
+  status: "ALL" | GoalStatus;
+  category: "ALL" | GoalCategory;
+};
+
+const EMPTY_VALUES: FormValues = {
+  title: "",
+  platformSlug: "",
+  category: "FOLLOWERS",
+  targetValue: "",
+  currentValue: "0",
+  startDate: "",
+  deadline: "",
+  status: "ACTIVE",
+};
+
+const DEFAULT_FILTERS: Filters = {
+  platform: "ALL",
+  status: "ALL",
+  category: "ALL",
+};
+
+const SELECT_CLASS =
+  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
+const OPTION_CLASS = "bg-popover text-popover-foreground";
+
+function localizeFieldErrors(
+  fields: Record<string, string[]> | undefined,
+  t: ReturnType<typeof getDictionary>
+): FieldErrors {
+  if (!fields) return {};
+  const g = t.goals;
+  const out: FieldErrors = {};
+  for (const [key, messages] of Object.entries(fields)) {
+    const combined = messages.join(" ");
+    if (key === "title") out.title = g.fieldTitle;
+    else if (key === "targetValue") {
+      out.targetValue = combined.includes("Engagement")
+        ? g.fieldEngagement
+        : g.fieldTarget;
+    } else if (key === "currentValue") {
+      out.currentValue = combined.includes("Engagement")
+        ? g.fieldEngagement
+        : g.fieldCurrent;
+    } else if (key === "deadline" && combined.includes("on or after")) {
+      out.deadline = g.fieldDates;
+    } else if (key === "startDate" || key === "deadline") {
+      out[key] = g.fieldDateInvalid;
+    }
+  }
+  return out;
+}
+
+function StatusBadge({
+  status,
+  labels,
+}: {
+  status: GoalStatus;
+  labels: Record<GoalStatus, string>;
+}) {
+  const variant =
+    status === "ACTIVE"
+      ? "default"
+      : status === "COMPLETED"
+        ? "secondary"
+        : status === "MISSED"
+          ? "destructive"
+          : "outline";
+  return <Badge variant={variant}>{labels[status]}</Badge>;
+}
+
+export function GoalsManager({
+  locale,
+  goals,
+}: {
+  locale: Locale;
+  goals: SerializedGoal[];
+}) {
+  const t = getDictionary(locale);
+  const g = t.goals;
+  const router = useRouter();
+
+  const [form, setForm] = React.useState<FormState>({ open: false, goal: null });
+  const [values, setValues] = React.useState<FormValues>(EMPTY_VALUES);
+  const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
+  const [formError, setFormError] = React.useState<string | null>(null);
+  const [isSaving, startSaving] = React.useTransition();
+
+  const [deleteTarget, setDeleteTarget] = React.useState<SerializedGoal | null>(
+    null
+  );
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [isDeleting, startDeleting] = React.useTransition();
+
+  const [filters, setFilters] = React.useState<Filters>(DEFAULT_FILTERS);
+  const hasFilters =
+    filters.platform !== "ALL" ||
+    filters.status !== "ALL" ||
+    filters.category !== "ALL";
+
+  const visibleGoals = goals.filter((goal) => {
+    if (filters.platform === "GLOBAL" && goal.platformSlug !== null) return false;
+    if (
+      filters.platform !== "ALL" &&
+      filters.platform !== "GLOBAL" &&
+      goal.platformSlug !== filters.platform
+    ) {
+      return false;
+    }
+    if (filters.status !== "ALL" && goal.status !== filters.status) return false;
+    if (filters.category !== "ALL" && goal.category !== filters.category) {
+      return false;
+    }
+    return true;
+  });
+
+  function openCreate() {
+    setValues(EMPTY_VALUES);
+    setFieldErrors({});
+    setFormError(null);
+    setForm({ open: true, goal: null });
+  }
+
+  function openEdit(goal: SerializedGoal) {
+    setValues({
+      title: goal.title,
+      platformSlug: goal.platformSlug ?? "",
+      category: goal.category,
+      targetValue: String(goal.targetValue),
+      currentValue: String(goal.currentValue),
+      startDate: goal.startDate,
+      deadline: goal.deadline,
+      // MISSED is derived and not selectable; every other status is kept so
+      // editing a completed goal does not reopen it or clear `completedAt`.
+      status: goal.status === "MISSED" ? "ACTIVE" : goal.status,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setForm({ open: true, goal });
+  }
+
+  function closeForm() {
+    if (isSaving) return;
+    setForm((current) => ({ ...current, open: false }));
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    setFieldErrors({});
+
+    startSaving(async () => {
+      const payload = {
+        title: values.title,
+        platformSlug: values.platformSlug || null,
+        category: values.category,
+        targetValue: values.targetValue,
+        currentValue: values.currentValue,
+        startDate: values.startDate,
+        deadline: values.deadline,
+        status: values.status,
+      };
+      const result: ActionResult<{ id: string }> = form.goal
+        ? await updateGoalAction({ id: form.goal.id, ...payload })
+        : await createGoalAction(payload);
+
+      if (result.ok) {
+        setForm((current) => ({ ...current, open: false }));
+        router.refresh();
+        return;
+      }
+
+      setFormError(g.formError);
+      setFieldErrors(localizeFieldErrors(result.error.fields, t));
+    });
+  }
+
+  function handleDelete() {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+
+    startDeleting(async () => {
+      const result = await deleteGoalAction({ id: deleteTarget.id });
+      if (result.ok) {
+        setDeleteTarget(null);
+        router.refresh();
+        return;
+      }
+      setDeleteError(g.deleteError);
+    });
+  }
+
+  const countLabel = `${goals.length} ${
+    goals.length === 1 ? g.goalCountOne : g.goalsCount
+  }`;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Alert>
+        <InfoIcon />
+        <AlertTitle className="text-sm font-medium">{g.helperTitle}</AlertTitle>
+        <AlertDescription className="text-xs text-muted-foreground">
+          {g.helperNote}
+        </AlertDescription>
+      </Alert>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{countLabel}</Badge>
+          {hasFilters ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setFilters(DEFAULT_FILTERS)}
+            >
+              {g.clearFilters}
+            </Button>
+          ) : null}
+        </div>
+        <Button onClick={openCreate}>
+          <PlusIcon />
+          {g.addGoal}
+        </Button>
+      </div>
+
+      <Card>
+        <CardContent className="pt-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="filter-platform" className="text-xs font-medium">
+                {g.filterPlatform}
+              </label>
+              <select
+                id="filter-platform"
+                className={SELECT_CLASS}
+                value={filters.platform}
+                onChange={(event) =>
+                  setFilters((current) => ({
+                    ...current,
+                    platform: event.target.value as Filters["platform"],
+                  }))
+                }
+              >
+                <option className={OPTION_CLASS} value="ALL">
+                  {g.allPlatforms}
+                </option>
+                <option className={OPTION_CLASS} value="GLOBAL">
+                  {g.globalBadge}
+                </option>
+                {PLATFORM_SLUGS.map((slug) => (
+                  <option className={OPTION_CLASS} key={slug} value={slug}>
+                    {t.platforms.names[slug]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="filter-status" className="text-xs font-medium">
+                {g.filterStatus}
+              </label>
+              <select
+                id="filter-status"
+                className={SELECT_CLASS}
+                value={filters.status}
+                onChange={(event) =>
+                  setFilters((current) => ({
+                    ...current,
+                    status: event.target.value as Filters["status"],
+                  }))
+                }
+              >
+                <option className={OPTION_CLASS} value="ALL">
+                  {g.allStatuses}
+                </option>
+                {GOAL_STATUSES.map((status) => (
+                  <option className={OPTION_CLASS} key={status} value={status}>
+                    {g.statuses[status]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="filter-category" className="text-xs font-medium">
+                {g.filterCategory}
+              </label>
+              <select
+                id="filter-category"
+                className={SELECT_CLASS}
+                value={filters.category}
+                onChange={(event) =>
+                  setFilters((current) => ({
+                    ...current,
+                    category: event.target.value as Filters["category"],
+                  }))
+                }
+              >
+                <option className={OPTION_CLASS} value="ALL">
+                  {g.allCategories}
+                </option>
+                {GOAL_CATEGORIES.map((category) => (
+                  <option className={OPTION_CLASS} key={category} value={category}>
+                    {g.categories[category]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {goals.length === 0 ? (
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed px-4 py-12 text-center">
+          <TargetIcon className="size-6 text-muted-foreground" />
+          <p className="text-sm font-medium text-foreground">{g.noGoals}</p>
+          <p className="text-xs text-muted-foreground">{g.noGoalsHint}</p>
+        </div>
+      ) : visibleGoals.length === 0 ? (
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed px-4 py-12 text-center">
+          <p className="text-sm font-medium text-foreground">
+            {g.noMatchingGoals}
+          </p>
+          <p className="text-xs text-muted-foreground">{g.noMatchingHint}</p>
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {visibleGoals.map((goal) => (
+            <Card key={goal.id}>
+              <CardContent className="flex flex-col gap-3.5 pt-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h2 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                    {goal.title}
+                  </h2>
+                  <StatusBadge status={goal.status} labels={g.statuses} />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="secondary">{g.categories[goal.category]}</Badge>
+                  <Badge variant="outline">
+                    {goal.platformSlug ? (
+                      t.platforms.names[goal.platformSlug]
+                    ) : (
+                      <>
+                        <GlobeIcon />
+                        {g.globalBadge}
+                      </>
+                    )}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-xs text-muted-foreground">
+                      {g.targetLabel}
+                    </span>
+                    <span className="font-mono text-sm font-medium text-foreground">
+                      {goal.targetDisplay}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-xs text-muted-foreground">
+                      {g.currentLabel}
+                    </span>
+                    <span className="font-mono text-sm font-medium text-foreground">
+                      {goal.currentDisplay}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>
+                      {g.startDate}: {goal.startDateLabel}
+                    </span>
+                    <span>
+                      {g.deadline}: {goal.deadlineLabel}
+                    </span>
+                  </div>
+                  {goal.completedAtLabel ? (
+                    <span>
+                      {g.completedOn}: {goal.completedAtLabel}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-end gap-1 border-t pt-2.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openEdit(goal)}
+                  >
+                    <PencilIcon />
+                    {g.editGoal}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteTarget(goal);
+                    }}
+                  >
+                    <Trash2Icon />
+                    {g.deleteGoal}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog
+        open={form.open}
+        onOpenChange={(open) => {
+          if (!open) closeForm();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{form.goal ? g.editGoal : g.addGoal}</DialogTitle>
+            <DialogDescription>{g.manualProgressNote}</DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="goal-title" className="text-xs font-medium">
+                {g.titleLabel}
+              </label>
+              <Input
+                id="goal-title"
+                value={values.title}
+                onChange={(event) =>
+                  setValues((current) => ({
+                    ...current,
+                    title: event.target.value,
+                  }))
+                }
+                placeholder={g.titlePlaceholder}
+                aria-invalid={Boolean(fieldErrors.title)}
+                maxLength={120}
+                required
+              />
+              {fieldErrors.title ? (
+                <p className="text-xs text-destructive">{fieldErrors.title}</p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-scope" className="text-xs font-medium">
+                  {g.scope}
+                </label>
+                <select
+                  id="goal-scope"
+                  className={SELECT_CLASS}
+                  value={values.platformSlug}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      platformSlug: event.target.value as FormValues["platformSlug"],
+                    }))
+                  }
+                >
+                  <option className={OPTION_CLASS} value="">
+                    {g.globalScope}
+                  </option>
+                  {PLATFORM_SLUGS.map((slug) => (
+                    <option className={OPTION_CLASS} key={slug} value={slug}>
+                      {t.platforms.names[slug]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-category" className="text-xs font-medium">
+                  {g.category}
+                </label>
+                <select
+                  id="goal-category"
+                  className={SELECT_CLASS}
+                  value={values.category}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      category: event.target.value as GoalCategory,
+                    }))
+                  }
+                >
+                  {GOAL_CATEGORIES.map((category) => (
+                    <option className={OPTION_CLASS} key={category} value={category}>
+                      {g.categories[category]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-target" className="text-xs font-medium">
+                  {g.targetValue}
+                </label>
+                <Input
+                  id="goal-target"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={values.targetValue}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      targetValue: event.target.value,
+                    }))
+                  }
+                  aria-invalid={Boolean(fieldErrors.targetValue)}
+                  required
+                />
+                {fieldErrors.targetValue ? (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.targetValue}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-current" className="text-xs font-medium">
+                  {g.currentValue}
+                </label>
+                <Input
+                  id="goal-current"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={values.currentValue}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      currentValue: event.target.value,
+                    }))
+                  }
+                  aria-invalid={Boolean(fieldErrors.currentValue)}
+                  required
+                />
+                {fieldErrors.currentValue ? (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.currentValue}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-start" className="text-xs font-medium">
+                  {g.startDate}
+                </label>
+                <Input
+                  id="goal-start"
+                  type="date"
+                  value={values.startDate}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      startDate: event.target.value,
+                    }))
+                  }
+                  aria-invalid={Boolean(fieldErrors.startDate)}
+                  required
+                />
+                {fieldErrors.startDate ? (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.startDate}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="goal-deadline" className="text-xs font-medium">
+                  {g.deadline}
+                </label>
+                <Input
+                  id="goal-deadline"
+                  type="date"
+                  value={values.deadline}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      deadline: event.target.value,
+                    }))
+                  }
+                  aria-invalid={Boolean(fieldErrors.deadline)}
+                  required
+                />
+                {fieldErrors.deadline ? (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.deadline}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="goal-status" className="text-xs font-medium">
+                {g.status}
+              </label>
+              <select
+                id="goal-status"
+                className={SELECT_CLASS}
+                value={values.status}
+                onChange={(event) =>
+                  setValues((current) => ({
+                    ...current,
+                    status: event.target.value as SelectableStatus,
+                  }))
+                }
+              >
+                {GOAL_SELECTABLE_STATUSES.map((status) => (
+                  <option className={OPTION_CLASS} key={status} value={status}>
+                    {g.statuses[status]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {formError ? (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeForm}
+                disabled={isSaving}
+              >
+                {g.cancel}
+              </Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? g.saving : g.save}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{g.deleteTitle}</DialogTitle>
+            <DialogDescription>
+              {g.deleteDescription}{" "}
+              {deleteTarget ? (
+                <span className="font-medium text-foreground">
+                  {deleteTarget.title}
+                </span>
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{deleteError}</AlertDescription>
+            </Alert>
+          ) : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={isDeleting}
+            >
+              {g.cancel}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={isDeleting}
+            >
+              {isDeleting ? g.deleting : g.confirmDelete}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
