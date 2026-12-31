@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type SyncTrigger } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { AppError, toActionError, type ActionResult } from "@/lib/errors";
 import { summarizeAudience } from "@/lib/overview";
@@ -26,6 +26,9 @@ export const SUPPORTED_PLATFORMS = [
   { slug: "tiktok", name: "TikTok" },
 ] as const;
 
+/** How many sync attempts are shown per account. */
+const RECENT_SYNCS = 10;
+
 export type PlatformWithAccounts = {
   id: string;
   slug: string;
@@ -44,6 +47,16 @@ export type PlatformWithAccounts = {
     latestFollowers: { followers: number; recordedAt: Date } | null;
     /** Why the last sync failed, or null if it succeeded or never ran. */
     lastSyncError: string | null;
+    /** Null when the account is not connected. */
+    nextSyncAt: Date | null;
+    /** The latest attempts, newest first. */
+    syncLogs: {
+      id: string;
+      status: string;
+      trigger: SyncTrigger;
+      message: string | null;
+      startedAt: Date;
+    }[];
   }[];
 };
 
@@ -83,9 +96,16 @@ export async function getPlatformsWithAccounts(): Promise<PlatformWithAccounts[]
           },
           syncLogs: {
             orderBy: { startedAt: "desc" },
-            take: 1,
-            select: { status: true, message: true },
+            take: RECENT_SYNCS,
+            select: {
+              id: true,
+              status: true,
+              trigger: true,
+              message: true,
+              startedAt: true,
+            },
           },
+          connection: { select: { nextSyncAt: true } },
         },
       },
     },
@@ -95,10 +115,13 @@ export async function getPlatformsWithAccounts(): Promise<PlatformWithAccounts[]
   return platforms
     .map((platform) => ({
       ...platform,
-      accounts: platform.accounts.map(({ snapshots: [latest], syncLogs: [lastSync], ...account }) => ({
+      accounts: platform.accounts.map(({ snapshots: [latest], connection, ...account }) => ({
         ...account,
         lastSyncError:
-          lastSync?.status === "FAILED" ? lastSync.message : null,
+          account.syncLogs[0]?.status === "FAILED"
+            ? account.syncLogs[0].message
+            : null,
+        nextSyncAt: connection?.nextSyncAt ?? null,
         latestFollowers:
           latest && latest.followers !== null
             ? { followers: latest.followers, recordedAt: latest.recordedAt }
@@ -215,10 +238,11 @@ export async function deleteSocialAccount(
   try {
     const { id } = socialAccountDeleteSchema.parse(raw);
     const revoke = await prepareRevocation(id);
-    const deleted = await prisma.socialAccount.delete({
-      where: { id },
-      select: { id: true },
-    });
+    // Connection first, the same order a sync saves in, so they cannot deadlock.
+    const [, deleted] = await prisma.$transaction([
+      prisma.platformConnection.deleteMany({ where: { socialAccountId: id } }),
+      prisma.socialAccount.delete({ where: { id }, select: { id: true } }),
+    ]);
     await revoke();
     return { ok: true, data: deleted };
   } catch (error) {

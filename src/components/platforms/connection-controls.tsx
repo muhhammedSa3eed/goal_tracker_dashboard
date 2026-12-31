@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LinkIcon, RefreshCwIcon, UnlinkIcon } from "lucide-react";
+import { HistoryIcon, LinkIcon, RefreshCwIcon, UnlinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SyncHistoryDialog } from "@/components/platforms/sync-history-dialog";
 import type { SerializedAccount } from "@/components/platforms/platforms-manager";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -39,6 +40,7 @@ export function ConnectionControls({
   const router = useRouter();
   const [error, setError] = React.useState<string | null>(null);
   const [isConfirming, setIsConfirming] = React.useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = React.useState(false);
   const [isPending, startTransition] = React.useTransition();
   const isConnected = account.connectionStatus === "CONNECTED";
   const needsReconnect = account.connectionStatus === "ERROR";
@@ -117,6 +119,16 @@ export function ConnectionControls({
             {c.disconnect}
           </Button>
         ) : null}
+        {account.syncs.length > 0 ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setIsHistoryOpen(true)}
+          >
+            <HistoryIcon />
+            {c.history}
+          </Button>
+        ) : null}
       </div>
       {!isReady && !isConnected ? (
         <p className="text-xs leading-5 text-muted-foreground">{c.setupNeeded}</p>
@@ -125,6 +137,14 @@ export function ConnectionControls({
         <p role="alert" className="text-xs leading-5 text-destructive">
           {shownError}
         </p>
+      ) : null}
+
+      {isHistoryOpen ? (
+        <SyncHistoryDialog
+          account={account}
+          c={c}
+          onClose={() => setIsHistoryOpen(false)}
+        />
       ) : null}
 
       <Dialog

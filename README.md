@@ -6,8 +6,8 @@ goals, charts, and reports.
 
 > **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
 > 04 (Platforms Management), 05 (Goals Management), 06 (Goals Tracking),
-> 07 (Dashboard Overview), 08 (Analytics & Charts), and 09 (API Integration)
-> implemented and awaiting review; 09 is not yet verified with live accounts (see
+> 07 (Dashboard Overview), 08 (Analytics & Charts), 09 (API Integration), and
+> 10 (Sync Engine) implemented and awaiting review; 09–10 are not yet verified with live accounts (see
 > `docs/PLATFORM_SETUP.md`). Platform accounts, counts, and goals are stored in PostgreSQL; Settings
 > remains an honest placeholder. No sample or mock data is shown anywhere.
 
@@ -31,7 +31,7 @@ standalone Node.js worker.
 
 ## Prerequisites
 
-- **Node.js 20.9 or newer** (developed on Node 24)
+- **Node.js 22.9 or newer** (developed on Node 24)
 - **npm** (the repo uses `package-lock.json`; do not mix package managers)
 - **PostgreSQL** (running locally or reachable via `DATABASE_URL`)
 - Git
@@ -69,6 +69,7 @@ git-ignored and must never be committed; `.env.example` documents every key.
 | `npm run dev` | Start the development server (Turbopack) |
 | `npm run build` | Create a production build |
 | `npm run start` | Serve the production build |
+| `npm run worker` | Background worker: syncs connected accounts when due |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Run the TypeScript compiler without emitting files |
 | `npm run db:migrate` | Apply pending Prisma migrations (`migrate deploy`) |
@@ -139,7 +140,7 @@ src/
 
 prisma/                   # Schema and SQL migrations
 scripts/                  # auth:create-user CLI
-worker/                   # Standalone Node.js background worker (Phase 10)
+worker/                   # Background sync worker (npm run worker)
 docs/
 ├── PROJECT_CONTEXT.md    # Stable project summary, stack, decisions, status
 ├── architecture/         # System design

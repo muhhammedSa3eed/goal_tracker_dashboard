@@ -12,6 +12,12 @@ export function createFormatters(locale: Locale) {
     unit: "day",
     unitDisplay: "long",
   });
+  const hourFormatter = new Intl.NumberFormat(dateLocale, {
+    style: "unit",
+    unit: "hour",
+    unitDisplay: "long",
+    maximumFractionDigits: 1,
+  });
   const compactFormatter = new Intl.NumberFormat(dateLocale, {
     notation: "compact",
     maximumFractionDigits: 1,
@@ -34,5 +40,6 @@ export function createFormatters(locale: Locale) {
     number: (value: number) => numberFormatter.format(value),
     percent: (value: number) => `${numberFormatter.format(value)}%`,
     days: (count: number) => dayFormatter.format(count),
+    hours: (count: number) => hourFormatter.format(count),
   };
 }
