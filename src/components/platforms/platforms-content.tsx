@@ -2,7 +2,9 @@ import { connection } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PlatformsManager, type SerializedPlatform } from "@/components/platforms/platforms-manager";
 import { getPlatformsWithAccounts } from "@/server/services/platforms";
+import { getAppTimezone } from "@/server/services/settings";
 import { formatInTimezone } from "@/lib/dates";
+import { createFormatters } from "@/lib/format";
 import { getDictionary } from "@/i18n/get-dictionary";
 import type { Locale } from "@/i18n/config";
 import type { PlatformSlug } from "@/server/validators/social-account";
@@ -21,9 +23,12 @@ export async function PlatformsContent({
   await connection();
   const t = getDictionary(locale);
 
-  let platforms;
+  let platforms, timeZone: string;
   try {
-    platforms = await getPlatformsWithAccounts();
+    [platforms, timeZone] = await Promise.all([
+      getPlatformsWithAccounts(),
+      getAppTimezone(),
+    ]);
   } catch {
     return (
       <Alert variant="destructive" role="alert">
@@ -32,7 +37,7 @@ export async function PlatformsContent({
     );
   }
 
-  const dateLocale = locale === "ar" ? "ar-EG-u-ca-gregory" : "en-GB";
+  const { dateLocale, number } = createFormatters(locale);
   const serialized: SerializedPlatform[] = platforms
     .filter((platform) => !slug || platform.slug === slug)
     .map((platform) => ({
@@ -47,7 +52,11 @@ export async function PlatformsContent({
         connectionStatus: account.connectionStatus,
         isActive: account.isActive,
         lastSyncedLabel: account.lastSyncedAt
-          ? formatInTimezone(account.lastSyncedAt, dateLocale)
+          ? formatInTimezone(account.lastSyncedAt, dateLocale, timeZone)
+          : null,
+        followers: account.latestFollowers?.followers ?? null,
+        followersLabel: account.latestFollowers
+          ? `${number(account.latestFollowers.followers)} · ${formatInTimezone(account.latestFollowers.recordedAt, dateLocale, timeZone)}`
           : null,
       })),
     }));

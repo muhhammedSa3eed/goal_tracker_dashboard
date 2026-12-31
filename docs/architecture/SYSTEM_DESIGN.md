@@ -57,7 +57,7 @@
 | Path | Responsibility |
 | --- | --- |
 | `src/app/` | Routing, layouts, pages, loading/error/not-found UI, Route Handlers, Server Actions |
-| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (`platforms/` + `[slug]/`, `goals/` real, others placeholders) and their loading skeleton |
+| `src/app/[locale]/` | Root layout (`<html lang dir>`), error/not-found boundaries, login; `(app)/` holds the authenticated pages (overview, `platforms/` + `[slug]/`, `goals/` real; analytics and settings placeholders) and their loading skeleton |
 | `src/proxy.ts` | Next 16 request proxy: locale redirects + Better Auth session guard for localized pages (Phases 02, auth, 04) |
 | `src/i18n/` | Locale config (`ar`, `en`, direction), typed dictionaries, server-side dictionary loader |
 | `src/components/ui/` | shadcn/ui primitives (source-owned), RTL-ready |
@@ -65,6 +65,7 @@
 | `src/components/shared/` | Reusable composite components: `SignalMark`, `PlaceholderPage`, `PlaceholderState` (more in later phases) |
 | `src/components/platforms/` | Platforms UI: manager (client), streamed data region + skeleton (server) (Phase 04) |
 | `src/components/goals/` | Goals UI: manager + client-side filters, streamed data region + skeleton (server) (Phase 05) |
+| `src/components/overview/` | Overview UI: streamed, server-rendered data region + skeleton (Phase 07) |
 | `src/hooks/` | Client hooks: `use-mobile`, `use-mounted` |
 | `src/lib/` | Pure helpers: `cn`, theme constants (`theme.ts`), date utilities (`dates.ts`), `prisma.ts` re-export, `errors.ts` (`AppError`, `ActionResult`), `validations/common.ts` |
 | `src/server/actions/` | Session-checked Server Actions (`session.ts` guard; `social-accounts.ts`, `goals.ts`) |
@@ -115,8 +116,8 @@
 - Not found: `[locale]/not-found.tsx` plus the `[...notFound]` catch-all that
   calls `notFound()` with `instant = false`, returning real HTTP 404 responses
   with the localized UI inside the shell.
-- Placeholders: Overview, Analytics, and Settings render `PlaceholderPage`
-  with a phase badge and no fake data. Platforms and Goals render real
+- Placeholders: Analytics and Settings render `PlaceholderPage` with a phase
+  badge and no fake data. Overview, Platforms, and Goals render real
   PostgreSQL data behind `<Suspense>` boundaries.
 - RTL: shadcn primitives were patched to logical utilities (`ps/pe/ms/me`,
   `start/end`, `border-s`, `rtl:rotate-180`); `SidebarProvider` takes `dir`,

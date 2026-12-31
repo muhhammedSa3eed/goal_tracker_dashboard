@@ -5,10 +5,10 @@ A personal dashboard for tracking social media performance and goals across
 goals, charts, and reports.
 
 > **Status:** Phases 01–02 accepted; Phases 03 (Database & Backend Architecture),
-> 04 (Platforms Management), 05 (Goals Management), and 06 (Goals Tracking)
-> implemented and awaiting review. Platform accounts and goals are stored in PostgreSQL; Overview,
-> Analytics, and Settings remain honest placeholders. No sample or mock data is
-> shown anywhere.
+> 04 (Platforms Management), 05 (Goals Management), 06 (Goals Tracking),
+> and 07 (Dashboard Overview) implemented and awaiting review. Platform accounts,
+> follower counts, and goals are stored in PostgreSQL; Analytics and Settings
+> remain honest placeholders. No sample or mock data is shown anywhere.
 
 ## Tech Stack
 
@@ -90,7 +90,7 @@ More detail: [docs/architecture/SYSTEM_DESIGN.md](docs/architecture/SYSTEM_DESIG
 
 | Route | Section | Current content |
 | --- | --- | --- |
-| `/ar`, `/en` | Overview | Placeholder (Phase 07) |
+| `/ar`, `/en` | Overview | Summary of accounts, goals, and achievements (Phase 07) |
 | `/ar/platforms`, `/en/platforms` | Platforms | Real accounts for YouTube / Instagram / TikTok: add, edit, pause/resume, delete with confirmation; manual/unconnected status |
 | `/ar/platforms/{youtube,instagram,tiktok}`, `/en/...` | Platform detail | Same management controls scoped to one platform |
 | `/ar/goals`, `/en/goals` | Goals | Goals management and tracking (Phases 05–06) |

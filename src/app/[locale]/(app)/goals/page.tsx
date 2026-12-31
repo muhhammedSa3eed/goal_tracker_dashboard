@@ -15,6 +15,7 @@ export async function generateMetadata({
 
 export default async function GoalsPage({
   params,
+  searchParams,
 }: PageProps<"/[locale]/goals">) {
   const { locale: rawLocale } = await params;
   const locale = resolveLocale(rawLocale);
@@ -27,7 +28,7 @@ export default async function GoalsPage({
         description={t.pages.goals.description}
       />
       <Suspense fallback={<GoalsSkeleton locale={locale} />}>
-        <GoalsContent locale={locale} />
+        <GoalsContent locale={locale} searchParams={searchParams} />
       </Suspense>
     </div>
   );

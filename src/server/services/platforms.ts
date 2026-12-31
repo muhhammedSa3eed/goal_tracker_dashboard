@@ -8,6 +8,7 @@ import {
   socialAccountUpdateSchema,
   socialAccountDeleteSchema,
   socialAccountActiveSchema,
+  followersInputSchema,
   type SocialAccountInput,
   type SocialAccountUpdate,
   type SocialAccountActive,
@@ -34,23 +35,20 @@ export type PlatformWithAccounts = {
     isActive: boolean;
     lastSyncedAt: Date | null;
     createdAt: Date;
+    /** The newest stored count, or null when none was ever recorded. */
+    latestFollowers: { followers: number; recordedAt: Date } | null;
   }[];
 };
 
 /**
- * Ensure the three fixed platform rows exist. Safe to call on every read:
- * `update: {}` never overwrites existing rows.
+ * Ensure the three fixed platform rows exist. Safe to call on every read, also
+ * concurrently: existing rows are skipped, never overwritten.
  */
 export async function ensurePlatforms() {
-  await Promise.all(
-    SUPPORTED_PLATFORMS.map((platform) =>
-      prisma.platform.upsert({
-        where: { slug: platform.slug },
-        create: { slug: platform.slug, name: platform.name },
-        update: {},
-      })
-    )
-  );
+  await prisma.platform.createMany({
+    data: SUPPORTED_PLATFORMS.map(({ slug, name }) => ({ slug, name })),
+    skipDuplicates: true,
+  });
 }
 
 /** Read the three platforms with their accounts (no demo/mock data). */
@@ -70,15 +68,30 @@ export async function getPlatformsWithAccounts(): Promise<PlatformWithAccounts[]
           isActive: true,
           lastSyncedAt: true,
           createdAt: true,
+          snapshots: {
+            where: { followers: { not: null } },
+            orderBy: [{ recordedAt: "desc" }, { createdAt: "desc" }],
+            take: 1,
+            select: { followers: true, recordedAt: true },
+          },
         },
       },
     },
   });
 
   const order = new Map<string, number>(PLATFORM_SLUGS.map((slug, i) => [slug, i]));
-  return platforms.sort(
-    (a, b) => (order.get(a.slug) ?? 99) - (order.get(b.slug) ?? 99)
-  );
+  return platforms
+    .map((platform) => ({
+      ...platform,
+      accounts: platform.accounts.map(({ snapshots: [latest], ...account }) => ({
+        ...account,
+        latestFollowers:
+          latest && latest.followers !== null
+            ? { followers: latest.followers, recordedAt: latest.recordedAt }
+            : null,
+      })),
+    }))
+    .sort((a, b) => (order.get(a.slug) ?? 99) - (order.get(b.slug) ?? 99));
 }
 
 /**
@@ -208,6 +221,36 @@ export async function setSocialAccountActive(
       select: { id: true },
     });
     return { ok: true, data: updated };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+/**
+ * Record a manually entered follower count. Always adds a dated snapshot and
+ * never overwrites one, and does not touch sync status: nothing was synced.
+ */
+export async function recordFollowers(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const input = followersInputSchema.parse(raw);
+    const account = await prisma.socialAccount.findUnique({
+      where: { id: input.accountId },
+      select: { id: true },
+    });
+    if (!account) {
+      throw new AppError("NOT_FOUND", "The requested record was not found.", 404);
+    }
+    const snapshot = await prisma.metricSnapshot.create({
+      data: {
+        socialAccountId: account.id,
+        followers: input.followers,
+        rawPayload: { source: "manual" },
+      },
+      select: { id: true },
+    });
+    return { ok: true, data: snapshot };
   } catch (error) {
     return toActionError(error);
   }

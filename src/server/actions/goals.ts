@@ -16,6 +16,7 @@ async function run(
   if (result.ok) {
     for (const locale of ["ar", "en"] as const) {
       revalidatePath(`/${locale}/goals`);
+      revalidatePath(`/${locale}`);
     }
   }
   return result;

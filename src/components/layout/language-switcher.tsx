@@ -27,7 +27,9 @@ export function LanguageSwitcher({
     const nextLocale: Locale = locale === "ar" ? "en" : "ar";
     const segments = pathname.split("/");
     segments[1] = nextLocale;
-    const nextPath = segments.join("/") || `/${nextLocale}`;
+    // Keep the query so filters survive the switch.
+    const nextPath =
+      (segments.join("/") || `/${nextLocale}`) + window.location.search;
 
     // Remember the choice so `/` redirects to the same language next time.
     document.cookie = `${LOCALE_COOKIE}=${nextLocale}; path=/; max-age=31536000; samesite=lax`;
